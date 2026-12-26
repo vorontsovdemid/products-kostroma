@@ -282,7 +282,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
         <button type="button" id="add-user" class="small-btn">+ Добавить пользователя</button>
         <button type="button" id="save-users">Сохранить пользователей</button>
       </div>
-      <p class="note" style="margin-top:8px">Встроенный администратор <b>admin</b> не отображается в списке и не может быть удалён через интерфейс (аварийный вход).</p>
+      <p class="note" style="margin-top:8px">Учётную запись <b>admin</b> можно переименовать и сменить пароль, но нельзя удалить или понизить в правах — это защита от потери доступа.</p>
     </div>
   </div>
 </div>
@@ -293,10 +293,11 @@ window.onerror = function (msg, src, line) {
   if (el) { el.textContent = 'Ошибка скрипта: ' + msg + ' (строка ' + line + ')'; el.classList.remove('hidden'); }
 };
 
-// Встроенный аварийный администратор (не хранится в Firebase)
-const BUILTIN_ADMIN = { 'admin': { password: 'admin123', role: 'admin' } };
+// Встроенный администратор: значения по умолчанию, если в Firebase ещё нет записи
+const BUILTIN_ADMIN = { login: 'admin', password: 'admin123', role: 'admin' };
+const BUILTIN_ADMIN_KEY = BUILTIN_ADMIN.login; // 'admin' — ключ в data.users
 
-// Динамический список пользователей: сюда попадают и встроенный админ, и все из Firebase
+// Динамический список пользователей
 let USERS = {};
 
 const CONFIG = {
@@ -424,11 +425,17 @@ function applyCloudData(data) {
   if (data.products && Array.isArray(data.products)) products = data.products;
   rebuildPriceMap();
   if (data.orders) orders = data.orders;
-  // Пересобираем USERS: встроенный админ + пользователи из Firebase
+  // Пересобираем USERS: встроенный администратор + пользователи из Firebase
   USERS = {};
-  Object.keys(BUILTIN_ADMIN).forEach(k => { USERS[k] = { ...BUILTIN_ADMIN[k] }; });
+  // Всегда добавляем встроенного админа (с данными из Firebase, если они есть)
+  const adminFromCloud = data.users && data.users[BUILTIN_ADMIN_KEY];
+  USERS[BUILTIN_ADMIN_KEY] = {
+    password: (adminFromCloud && adminFromCloud.password) ? String(adminFromCloud.password) : BUILTIN_ADMIN.password,
+    role: 'admin'
+  };
   if (data.users && typeof data.users === 'object') {
     Object.keys(data.users).forEach(k => {
+      if (k === BUILTIN_ADMIN_KEY) return; // уже обработан
       const u = data.users[k];
       if (u && typeof u === 'object' && u.password && u.role) {
         USERS[k] = { password: String(u.password), role: u.role === 'admin' ? 'admin' : 'user' };
@@ -613,9 +620,42 @@ savePricesBtn.addEventListener('click', async () => {
 // ── Пользователи (админ) ──
 function renderUsersTable() {
   usersBody.innerHTML = '';
-  // Показываем всех, кроме встроенного admin
+  // Сначала всегда показываем встроенного администратора (без кнопки удаления, роль зафиксирована)
+  const adminData = USERS[BUILTIN_ADMIN_KEY] || { password: BUILTIN_ADMIN.password, role: 'admin' };
+  {
+    const tr = document.createElement('tr');
+    const tdLogin = document.createElement('td');
+    const loginInp = document.createElement('input');
+    loginInp.type = 'text'; loginInp.value = BUILTIN_ADMIN_KEY;
+    loginInp.dataset.field = 'login'; loginInp.dataset.orig = BUILTIN_ADMIN_KEY;
+    loginInp.disabled = true; // логин встроенного админа фиксирован
+    loginInp.style.opacity = '0.7';
+    tdLogin.appendChild(loginInp); tr.appendChild(tdLogin);
+    const tdPass = document.createElement('td');
+    const passInp = document.createElement('input');
+    passInp.type = 'text'; passInp.value = adminData.password || '';
+    passInp.dataset.field = 'password';
+    tdPass.appendChild(passInp); tr.appendChild(tdPass);
+    const tdRole = document.createElement('td');
+    const roleSel = document.createElement('select');
+    roleSel.dataset.field = 'role';
+    const o1 = document.createElement('option'); o1.value = 'user'; o1.textContent = 'Пользователь';
+    const o2 = document.createElement('option'); o2.value = 'admin'; o2.textContent = 'Администратор';
+    roleSel.appendChild(o1); roleSel.appendChild(o2);
+    roleSel.value = 'admin';
+    roleSel.disabled = true; // роль встроенного админа нельзя изменить
+    roleSel.style.opacity = '0.7';
+    tdRole.appendChild(roleSel); tr.appendChild(tdRole);
+    const tdAct = document.createElement('td');
+    tdAct.textContent = '🔒'; // нет кнопки удаления
+    tdAct.title = 'Встроенного администратора нельзя удалить';
+    tdAct.style.textAlign = 'center';
+    tr.appendChild(tdAct);
+    usersBody.appendChild(tr);
+  }
+  // Остальные пользователи из Firebase
   Object.keys(USERS).forEach(login => {
-    if (BUILTIN_ADMIN[login]) return;
+    if (login === BUILTIN_ADMIN_KEY) return;
     const u = USERS[login];
     const tr = document.createElement('tr');
     const tdLogin = document.createElement('td');
@@ -693,15 +733,19 @@ saveUsersBtn.addEventListener('click', async () => {
     const role = roleSel.value === 'admin' ? 'admin' : 'user';
     if (!login) { loginInp.style.borderColor = 'var(--danger)'; ok = false; return; }
     if (!pass) { passInp.style.borderColor = 'var(--danger)'; ok = false; return; }
-    if (BUILTIN_ADMIN[login]) { alert('Логин «' + login + '» занят встроенным администратором.'); ok = false; return; }
     if (seen[login]) { alert('Дубликат логина: ' + login); ok = false; return; }
     seen[login] = true;
     loginInp.style.borderColor = ''; passInp.style.borderColor = '';
     newUsers[login] = { password: pass, role: role };
   });
   if (!ok) { alert('Проверьте: все логины и пароли должны быть заполнены.'); return; }
+  // Защита: встроенный админ должен остаться админом
+  if (!newUsers[BUILTIN_ADMIN_KEY] || newUsers[BUILTIN_ADMIN_KEY].role !== 'admin') {
+    alert('Встроенный администратор не может быть удалён или понижен в правах.');
+    return;
+  }
   // Защита: текущий пользователь не должен потерять роль админа
-  if (currentUser && currentUser.role === 'admin' && !BUILTIN_ADMIN[currentUser.name]) {
+  if (currentUser && currentUser.role === 'admin') {
     if (!newUsers[currentUser.name] || newUsers[currentUser.name].role !== 'admin') {
       alert('Нельзя снять роль администратора с самого себя.');
       return;
@@ -1048,7 +1092,7 @@ setInterval(() => {
 
 // ── Инициализация ──
 applyTheme();
-USERS = { ...BUILTIN_ADMIN };
+USERS = { [BUILTIN_ADMIN_KEY]: { password: BUILTIN_ADMIN.password, role: 'admin' } };
 syncFromCloud();
 </script>
 </body>
