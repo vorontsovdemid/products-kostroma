@@ -182,6 +182,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   <div id="nav-tabs" class="nav-tabs hidden">
     <button type="button" class="nav-tab active" id="nav-orders">Заказы</button>
     <button type="button" class="nav-tab" id="nav-settings">Настройки</button>
+    <button type="button" class="nav-tab" id="nav-users">Пользователи</button>
   </div>
   <div id="deadline-box" class="deadline-box hidden"><span id="deadline-text"></span></div>
 
@@ -266,6 +267,24 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
       </div>
     </div>
   </div>
+
+  <div id="view-users" class="hidden">
+    <div class="admin-section">
+      <h3>Пользователи</h3>
+      <p class="note">Добавляйте, изменяйте и удаляйте учётные записи. Не забудьте нажать «Сохранить пользователей».</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Логин</th><th>Пароль</th><th>Роль</th><th></th></tr></thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button type="button" id="add-user" class="small-btn">+ Добавить пользователя</button>
+        <button type="button" id="save-users">Сохранить пользователей</button>
+      </div>
+      <p class="note" style="margin-top:8px">Встроенный администратор <b>admin</b> не отображается в списке и не может быть удалён через интерфейс (аварийный вход).</p>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -274,14 +293,11 @@ window.onerror = function (msg, src, line) {
   if (el) { el.textContent = 'Ошибка скрипта: ' + msg + ' (строка ' + line + ')'; el.classList.remove('hidden'); }
 };
 
-const USERS = {
-  'admin': { password: 'admin123', role: 'admin' },
-  'Пётр':          { password: 'petr456',  role: 'user'  },
-  'Анна':          { password: 'anna789',  role: 'user'  },
-  'Светлана':      { password: 'svet123',  role: 'user'  },
-  'Дмитрий':       { password: 'dim123',   role: 'user'  },
-  'Елена':         { password: 'elena456', role: 'user'  },
-};
+// Встроенный аварийный администратор (не хранится в Firebase)
+const BUILTIN_ADMIN = { 'admin': { password: 'admin123', role: 'admin' } };
+
+// Динамический список пользователей: сюда попадают и встроенный админ, и все из Firebase
+let USERS = {};
 
 const CONFIG = {
   DB_URL: 'https://orders-kostroma-default-rtdb.europe-west1.firebasedatabase.app',
@@ -314,8 +330,8 @@ const $ = id => document.getElementById(id);
 const loginScreen = $('login-screen'), appScreen = $('app-screen');
 const loginName = $('login-name'), loginPass = $('login-pass'), loginBtn = $('login-btn'), loginError = $('login-error');
 const startWarning = $('start-warning'), startTimeDisplay = $('start-time-display');
-const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navSettingsBtn = $('nav-settings');
-const viewOrders = $('view-orders'), viewSettings = $('view-settings');
+const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
+const viewOrders = $('view-orders'), viewSettings = $('view-settings'), viewUsers = $('view-users');
 const orderFormSection = $('order-form-section'), userOrdersSection = $('user-orders-section'), adminOrdersSection = $('admin-orders-section');
 const productSelect = $('product'), kgInput = $('kg'), kgLabel = $('kg-label'), saveBtn = $('save-order'), cancelEditBtn = $('cancel-edit');
 const formTitle = $('form-title'), formNote = $('form-note');
@@ -331,6 +347,7 @@ const exportBtn = $('export-excel'), clearBtn = $('clear-orders');
 const currentUserEl = $('current-user'), logoutBtn = $('logout-btn');
 const themeToggleLogin = $('theme-toggle-login'), themeToggleApp = $('theme-toggle-app');
 const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
+const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
@@ -359,9 +376,10 @@ productSelect.addEventListener('change', () => { updateProductThumb(); updateKgL
 // ── Синхронизация полей ввода в массив products ──
 function syncInputsToProducts() {
   pricesBody.querySelectorAll('tr').forEach(tr => {
-    const idx = parseInt(tr.querySelector('input[data-field="name"]').dataset.idx);
-    if (isNaN(idx) || !products[idx]) return;
     const nameInp = tr.querySelector('input[data-field="name"]');
+    if (!nameInp) return;
+    const idx = parseInt(nameInp.dataset.idx);
+    if (isNaN(idx) || !products[idx]) return;
     const priceInp = tr.querySelector('input[data-field="price"]');
     const unitInp = tr.querySelector('input[data-field="unit"]');
     products[idx].name = nameInp.value.trim();
@@ -373,7 +391,7 @@ function syncInputsToProducts() {
 
 // ── Firebase ──
 function emptyCloudData() {
-  return { products: [], orders: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
+  return { products: [], orders: {}, users: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
 }
 async function readCloudData() {
   const res = await fetch(DB_URL + '/data.json');
@@ -382,6 +400,7 @@ async function readCloudData() {
   if (!data) return emptyCloudData();
   if (!data.products || !Array.isArray(data.products)) data.products = [];
   if (!data.orders) data.orders = {};
+  if (!data.users || typeof data.users !== 'object') data.users = {};
   return data;
 }
 async function writeCloudData(data) {
@@ -405,6 +424,17 @@ function applyCloudData(data) {
   if (data.products && Array.isArray(data.products)) products = data.products;
   rebuildPriceMap();
   if (data.orders) orders = data.orders;
+  // Пересобираем USERS: встроенный админ + пользователи из Firebase
+  USERS = {};
+  Object.keys(BUILTIN_ADMIN).forEach(k => { USERS[k] = { ...BUILTIN_ADMIN[k] }; });
+  if (data.users && typeof data.users === 'object') {
+    Object.keys(data.users).forEach(k => {
+      const u = data.users[k];
+      if (u && typeof u === 'object' && u.password && u.role) {
+        USERS[k] = { password: String(u.password), role: u.role === 'admin' ? 'admin' : 'user' };
+      }
+    });
+  }
   deadline = data.deadline ? new Date(data.deadline) : null;
   startTime = data.startTime ? new Date(data.startTime) : null;
   storage.setItem('cloudCache', JSON.stringify(data));
@@ -415,6 +445,7 @@ function rerenderAll() {
   fillProducts(); updateProductThumb(); updateKgLabel(); renderOrders(); renderDeadline();
   if (currentUser.role === 'admin') {
     renderPricesTable();
+    renderUsersTable();
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
   }
@@ -579,6 +610,115 @@ savePricesBtn.addEventListener('click', async () => {
   finally { savePricesBtn.disabled = false; savePricesBtn.textContent = oldT; }
 });
 
+// ── Пользователи (админ) ──
+function renderUsersTable() {
+  usersBody.innerHTML = '';
+  // Показываем всех, кроме встроенного admin
+  Object.keys(USERS).forEach(login => {
+    if (BUILTIN_ADMIN[login]) return;
+    const u = USERS[login];
+    const tr = document.createElement('tr');
+    const tdLogin = document.createElement('td');
+    const loginInp = document.createElement('input');
+    loginInp.type = 'text'; loginInp.value = login;
+    loginInp.dataset.field = 'login'; loginInp.dataset.orig = login;
+    tdLogin.appendChild(loginInp); tr.appendChild(tdLogin);
+    const tdPass = document.createElement('td');
+    const passInp = document.createElement('input');
+    passInp.type = 'text'; passInp.value = u.password || '';
+    passInp.dataset.field = 'password';
+    tdPass.appendChild(passInp); tr.appendChild(tdPass);
+    const tdRole = document.createElement('td');
+    const roleSel = document.createElement('select');
+    roleSel.dataset.field = 'role';
+    const o1 = document.createElement('option'); o1.value = 'user'; o1.textContent = 'Пользователь';
+    const o2 = document.createElement('option'); o2.value = 'admin'; o2.textContent = 'Администратор';
+    roleSel.appendChild(o1); roleSel.appendChild(o2);
+    roleSel.value = u.role === 'admin' ? 'admin' : 'user';
+    tdRole.appendChild(roleSel); tr.appendChild(tdRole);
+    const tdAct = document.createElement('td');
+    const delBtn = document.createElement('button');
+    delBtn.textContent = '🗑'; delBtn.className = 'small-btn danger-btn'; delBtn.title = 'Удалить пользователя';
+    delBtn.addEventListener('click', () => {
+      const loginVal = loginInp.value.trim();
+      if (loginVal === currentUser.name) { alert('Нельзя удалить самого себя.'); return; }
+      if (!confirm('Удалить пользователя «' + loginVal + '»?')) return;
+      tr.remove();
+    });
+    tdAct.appendChild(delBtn); tr.appendChild(tdAct);
+    usersBody.appendChild(tr);
+  });
+}
+
+addUserBtn.addEventListener('click', () => {
+  const tr = document.createElement('tr');
+  const tdLogin = document.createElement('td');
+  const loginInp = document.createElement('input');
+  loginInp.type = 'text'; loginInp.value = ''; loginInp.placeholder = 'Логин';
+  loginInp.dataset.field = 'login'; loginInp.dataset.orig = '';
+  tdLogin.appendChild(loginInp); tr.appendChild(tdLogin);
+  const tdPass = document.createElement('td');
+  const passInp = document.createElement('input');
+  passInp.type = 'text'; passInp.value = ''; passInp.placeholder = 'Пароль';
+  passInp.dataset.field = 'password';
+  tdPass.appendChild(passInp); tr.appendChild(tdPass);
+  const tdRole = document.createElement('td');
+  const roleSel = document.createElement('select');
+  roleSel.dataset.field = 'role';
+  const o1 = document.createElement('option'); o1.value = 'user'; o1.textContent = 'Пользователь';
+  const o2 = document.createElement('option'); o2.value = 'admin'; o2.textContent = 'Администратор';
+  roleSel.appendChild(o1); roleSel.appendChild(o2);
+  roleSel.value = 'user';
+  tdRole.appendChild(roleSel); tr.appendChild(tdRole);
+  const tdAct = document.createElement('td');
+  const delBtn = document.createElement('button');
+  delBtn.textContent = '🗑'; delBtn.className = 'small-btn danger-btn';
+  delBtn.addEventListener('click', () => tr.remove());
+  tdAct.appendChild(delBtn); tr.appendChild(tdAct);
+  usersBody.appendChild(tr);
+  loginInp.focus();
+});
+
+saveUsersBtn.addEventListener('click', async () => {
+  const rows = Array.from(usersBody.querySelectorAll('tr'));
+  const newUsers = {};
+  let ok = true;
+  const seen = {};
+  rows.forEach(tr => {
+    const loginInp = tr.querySelector('input[data-field="login"]');
+    const passInp = tr.querySelector('input[data-field="password"]');
+    const roleSel = tr.querySelector('select[data-field="role"]');
+    const login = (loginInp.value || '').trim();
+    const pass = (passInp.value || '').trim();
+    const role = roleSel.value === 'admin' ? 'admin' : 'user';
+    if (!login) { loginInp.style.borderColor = 'var(--danger)'; ok = false; return; }
+    if (!pass) { passInp.style.borderColor = 'var(--danger)'; ok = false; return; }
+    if (BUILTIN_ADMIN[login]) { alert('Логин «' + login + '» занят встроенным администратором.'); ok = false; return; }
+    if (seen[login]) { alert('Дубликат логина: ' + login); ok = false; return; }
+    seen[login] = true;
+    loginInp.style.borderColor = ''; passInp.style.borderColor = '';
+    newUsers[login] = { password: pass, role: role };
+  });
+  if (!ok) { alert('Проверьте: все логины и пароли должны быть заполнены.'); return; }
+  // Защита: текущий пользователь не должен потерять роль админа
+  if (currentUser && currentUser.role === 'admin' && !BUILTIN_ADMIN[currentUser.name]) {
+    if (!newUsers[currentUser.name] || newUsers[currentUser.name].role !== 'admin') {
+      alert('Нельзя снять роль администратора с самого себя.');
+      return;
+    }
+  }
+  saveUsersBtn.disabled = true; const oldT = saveUsersBtn.textContent; saveUsersBtn.textContent = 'Сохранение...';
+  try {
+    await updateCloudData(data => { data.users = newUsers; });
+    alert('Пользователи сохранены.');
+  } catch (e) {
+    alert('Не удалось сохранить: ' + e.message);
+  } finally {
+    saveUsersBtn.disabled = false; saveUsersBtn.textContent = oldT;
+  }
+});
+
+// ── Заказы ──
 function renderOrders() {
   if (!currentUser) return;
   if (currentUser.role === 'admin') { renderAdminOrders(); return; }
@@ -658,16 +798,28 @@ function resetForm() {
 }
 
 function switchView(w) {
+  navOrdersBtn.classList.remove('active');
+  navSettingsBtn.classList.remove('active');
+  navUsersBtn.classList.remove('active');
+  viewOrders.classList.add('hidden');
+  viewSettings.classList.add('hidden');
+  viewUsers.classList.add('hidden');
   if (w === 'orders') {
-    navOrdersBtn.classList.add('active'); navSettingsBtn.classList.remove('active');
-    viewOrders.classList.remove('hidden'); viewSettings.classList.add('hidden'); renderOrders();
-  } else {
-    navSettingsBtn.classList.add('active'); navOrdersBtn.classList.remove('active');
-    viewSettings.classList.remove('hidden'); viewOrders.classList.add('hidden');
+    navOrdersBtn.classList.add('active');
+    viewOrders.classList.remove('hidden'); renderOrders();
+  } else if (w === 'settings') {
+    navSettingsBtn.classList.add('active');
+    viewSettings.classList.remove('hidden');
+    renderPricesTable();
+  } else if (w === 'users') {
+    navUsersBtn.classList.add('active');
+    viewUsers.classList.remove('hidden');
+    renderUsersTable();
   }
 }
 navOrdersBtn.addEventListener('click', () => switchView('orders'));
 navSettingsBtn.addEventListener('click', () => switchView('settings'));
+navUsersBtn.addEventListener('click', () => switchView('users'));
 
 function doLogin() {
   const name = loginName.value.trim(), pass = loginPass.value, user = USERS[name];
@@ -682,10 +834,12 @@ function doLogin() {
     userOrdersSection.classList.add('hidden'); adminOrdersSection.classList.remove('hidden');
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
-    renderPricesTable(); switchView('orders');
+    renderPricesTable(); renderUsersTable(); switchView('orders');
   } else {
     navTabs.classList.add('hidden'); orderFormSection.classList.remove('hidden');
     userOrdersSection.classList.remove('hidden'); adminOrdersSection.classList.add('hidden');
+    viewSettings.classList.add('hidden'); viewUsers.classList.add('hidden');
+    switchView('orders');
   }
   fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders(); syncFromCloud();
 }
@@ -894,6 +1048,7 @@ setInterval(() => {
 
 // ── Инициализация ──
 applyTheme();
+USERS = { ...BUILTIN_ADMIN };
 syncFromCloud();
 </script>
 </body>
