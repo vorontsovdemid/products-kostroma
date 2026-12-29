@@ -322,7 +322,6 @@ window.onerror = function (msg, src, line) {
   if (el) { el.textContent = 'Ошибка скрипта: ' + msg + ' (строка ' + line + ')'; el.classList.remove('hidden'); }
 };
 
-// Встроенный администратор
 const BUILTIN_ADMIN = { login: 'admin', name: 'admin', password: 'admin123', role: 'admin' };
 const BUILTIN_ADMIN_KEY = BUILTIN_ADMIN.login;
 
@@ -365,7 +364,7 @@ const startWarning = $('start-warning'), startTimeDisplay = $('start-time-displa
 const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
 const viewOrders = $('view-orders'), viewSettings = $('view-settings'), viewUsers = $('view-users');
 const orderFormSection = $('order-form-section'), userOrdersSection = $('user-orders-section'), adminOrdersSection = $('admin-orders-section');
-const productSelect = $('product'), kgInput = $('kg'), kgLabel = $('kg-label'), saveBtn = $('save-order'), cancelEditBtn = $('cancel-edit');
+const productSelect = $('product'), kgLabel = $('kg-label'), saveBtn = $('save-order'), cancelEditBtn = $('cancel-edit');
 const formTitle = $('form-title'), formNote = $('form-note');
 const productThumbWrap = $('product-thumb-wrap');
 const ordersHead = $('orders-head'), ordersBody = $('orders-body'), ordersFoot = $('orders-foot'), userTotalNote = $('user-total-note');
@@ -384,9 +383,10 @@ const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
-let requests = {}; // заявки на регистрацию
+let requests = {};
 
-// ── Картинка товара ──
+function getKgInput() { return document.getElementById('kg'); }
+
 function updateProductThumb() {
   const name = productSelect.value;
   const img = IMAGE_MAP[name] || '';
@@ -397,17 +397,19 @@ function updateProductThumb() {
   }
 }
 
-// ── Подпись количества по выбранному товару ──
 function updateKgLabel() {
   const name = productSelect.value;
   const u = name ? getUnit(name) : '';
+  const prev = getKgInput();
+  const prevVal = prev ? prev.value : '';
   kgLabel.innerHTML = 'Количество' + (u ? ' (' + escapeHtml(u) + '):' : ':') +
     '<input type="number" id="kg" step="0.01" min="0.01" inputmode="decimal" placeholder="' + escapeHtml(u) + '" />';
+  const next = getKgInput();
+  if (next && prevVal) next.value = prevVal;
 }
 
 productSelect.addEventListener('change', () => { updateProductThumb(); updateKgLabel(); });
 
-// ── Синхронизация полей ввода в массив products ──
 function syncInputsToProducts() {
   pricesBody.querySelectorAll('tr').forEach(tr => {
     const nameInp = tr.querySelector('input[data-field="name"]');
@@ -423,7 +425,6 @@ function syncInputsToProducts() {
   });
 }
 
-// ── Firebase ──
 function emptyCloudData() {
   return { products: [], orders: {}, users: {}, requests: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
 }
@@ -443,7 +444,7 @@ async function writeCloudData(data) {
   if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error('Firebase ' + res.status + ': ' + t.slice(0, 200)); }
 }
 async function updateCloudData(mutator) {
-  if (isUpdating) { await new Promise(r => setTimeout(r, 600)); return updateCloudData(mutator); }
+  while (isUpdating) { await new Promise(r => setTimeout(r, 200)); }
   isUpdating = true; updateSyncStatus('syncing');
   try {
     const data = await readCloudData();
@@ -459,7 +460,6 @@ function applyCloudData(data) {
   if (data.products && Array.isArray(data.products)) products = data.products;
   rebuildPriceMap();
   if (data.orders) orders = data.orders;
-  // USERS
   USERS = {};
   const adminFromCloud = data.users && data.users[BUILTIN_ADMIN_KEY];
   USERS[BUILTIN_ADMIN_KEY] = {
@@ -480,7 +480,6 @@ function applyCloudData(data) {
       }
     });
   }
-  // Запросы на регистрацию
   requests = (data.requests && typeof data.requests === 'object') ? data.requests : {};
   deadline = data.deadline ? new Date(data.deadline) : null;
   startTime = data.startTime ? new Date(data.startTime) : null;
@@ -500,7 +499,9 @@ function rerenderAll() {
   renderStartWarning();
 }
 async function syncFromCloud() {
-  if (isUpdating) return; updateSyncStatus('syncing');
+  if (isUpdating) return;
+  isUpdating = true;
+  updateSyncStatus('syncing');
   try {
     const data = await readCloudData();
     applyCloudData(data);
@@ -509,6 +510,8 @@ async function syncFromCloud() {
   } catch (e) {
     try { const c = JSON.parse(storage.getItem('cloudCache')); if (c) applyCloudData(c); } catch (e2) {}
     updateSyncStatus('err');
+  } finally {
+    isUpdating = false;
   }
 }
 function updateSyncStatus(state) {
@@ -518,13 +521,11 @@ function updateSyncStatus(state) {
   else { syncStatusEl.textContent = '⚠️ Нет связи'; syncStatusEl.className = 'sync-info sync-err'; }
 }
 
-// ── Тема ──
 let theme = storage.getItem('theme') || 'light';
 function applyTheme() { document.documentElement.setAttribute('data-theme', theme); const i = theme === 'dark' ? '☀️' : '🌙'; themeToggleLogin.textContent = i; themeToggleApp.textContent = i; }
 function toggleTheme() { theme = theme === 'dark' ? 'light' : 'dark'; storage.setItem('theme', theme); applyTheme(); }
 themeToggleLogin.addEventListener('click', toggleTheme); themeToggleApp.addEventListener('click', toggleTheme);
 
-// ── Утилиты ──
 function isOrderingOpen() { return !startTime || Date.now() >= startTime.getTime(); }
 function isEditable() { return !deadline || Date.now() < deadline.getTime(); }
 function formatCountdown(ms) { const t = Math.max(0, Math.floor(ms/1000)); const d = Math.floor(t/86400), h = Math.floor((t%86400)/3600), m = Math.floor((t%3600)/60), s = t%60; const p = n => String(n).padStart(2,'0'); return (d>0?d+' дн ':'')+p(h)+':'+p(m)+':'+p(s); }
@@ -551,7 +552,6 @@ function buildSummary() {
   return { ordered, byProduct, byUser, grandTotal };
 }
 
-// ── Рендер ──
 function renderDeadline() {
   if (!deadline) { deadlineBox.classList.add('hidden'); return; }
   deadlineBox.classList.remove('hidden');
@@ -658,7 +658,6 @@ savePricesBtn.addEventListener('click', async () => {
   finally { savePricesBtn.disabled = false; savePricesBtn.textContent = oldT; }
 });
 
-// ── Запросы на регистрацию ──
 function renderRequestsTable() {
   const keys = Object.keys(requests || {});
   requestsEmpty.classList.toggle('hidden', keys.length > 0);
@@ -713,10 +712,8 @@ async function rejectRequest(key) {
   } catch (e) { alert('Не удалось отклонить заявку: ' + e.message); }
 }
 
-// ── Пользователи (админ) ──
 function renderUsersTable() {
   usersBody.innerHTML = '';
-  // Встроенный admin
   const adminData = USERS[BUILTIN_ADMIN_KEY] || { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' };
   {
     const tr = document.createElement('tr');
@@ -750,7 +747,6 @@ function renderUsersTable() {
     tr.appendChild(tdAct);
     usersBody.appendChild(tr);
   }
-  // Остальные
   Object.keys(USERS).forEach(login => {
     if (login === BUILTIN_ADMIN_KEY) return;
     const u = USERS[login];
@@ -869,7 +865,6 @@ saveUsersBtn.addEventListener('click', async () => {
   }
 });
 
-// ── Заказы ──
 function renderOrders() {
   if (!currentUser) return;
   if (currentUser.role === 'admin') { renderAdminOrders(); return; }
@@ -937,13 +932,15 @@ function startEditItem(idx) {
   const o = orders[currentUser.name];
   if (!o || !isEditable() || !isOrderingOpen()) return;
   const it = o.items[idx]; if (!it) return;
-  editingIndex = idx; productSelect.value = it.product; updateProductThumb(); updateKgLabel(); kgInput.value = it.kg;
+  editingIndex = idx; productSelect.value = it.product; updateProductThumb(); updateKgLabel();
+  const ki = getKgInput(); if (ki) ki.value = it.kg;
   formTitle.textContent = 'Редактировать товар'; saveBtn.textContent = 'Сохранить';
   cancelEditBtn.classList.remove('hidden'); formNote.textContent = 'Режим правки.';
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function resetForm() {
-  editingIndex = -1; kgInput.value = '';
+  editingIndex = -1;
+  const ki = getKgInput(); if (ki) ki.value = '';
   formTitle.textContent = 'Добавить товар в заказ'; saveBtn.textContent = 'Добавить';
   cancelEditBtn.classList.add('hidden'); formNote.textContent = '';
 }
@@ -1001,7 +998,6 @@ loginPass.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); }
 logoutBtn.addEventListener('click', () => { currentUser = null; resetForm(); appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden'); renderStartWarning(); });
 syncBtn.addEventListener('click', () => { syncFromCloud(); });
 
-// ── Переключение Вход / Регистрация ──
 showRegisterBtn.addEventListener('click', () => {
   loginFormBlock.classList.add('hidden');
   registerFormBlock.classList.remove('hidden');
@@ -1015,7 +1011,6 @@ showLoginBtn.addEventListener('click', () => {
   loginError.textContent = '';
 });
 
-// ── Регистрация (отправка заявки) ──
 registerBtn.addEventListener('click', async () => {
   const nm = regName.value.trim();
   const lg = regLogin.value.trim();
@@ -1026,7 +1021,6 @@ registerBtn.addEventListener('click', async () => {
   if (!pw) { registerError.textContent = 'Укажите пароль.'; return; }
   if (lg === BUILTIN_ADMIN_KEY) { registerError.textContent = 'Этот логин занят.'; return; }
   if (USERS[lg]) { registerError.textContent = 'Такой логин уже существует.'; return; }
-  // Проверяем, нет ли уже заявки с таким логином
   const dup = Object.keys(requests || {}).some(k => (requests[k].login || k) === lg);
   if (dup) { registerError.textContent = 'Заявка с таким логином уже отправлена. Ожидайте решения администратора.'; return; }
   registerBtn.disabled = true; const oldT = registerBtn.textContent; registerBtn.textContent = 'Отправка...';
@@ -1050,7 +1044,9 @@ registerBtn.addEventListener('click', async () => {
 saveBtn.addEventListener('click', async () => {
   if (!isOrderingOpen()) { alert('Приём заказов ещё не начался'); return; }
   if (!isEditable()) { alert('Срок приёма правок истёк'); return; }
-  const product = productSelect.value; const kg = parseFloat((kgInput.value || '').replace(',', '.'));
+  const product = productSelect.value;
+  const ki = getKgInput();
+  const kg = parseFloat(((ki && ki.value) || '').replace(',', '.'));
   if (!product || isNaN(kg) || kg <= 0) { alert('Выберите товар и укажите количество больше 0'); return; }
   if (editingIndex < 0) { const o = orders[currentUser.name]; if (o && o.items.findIndex(i => i.product === product) >= 0) { alert('Этот товар уже в заказе. Отредактируйте его.'); return; } }
   saveBtn.disabled = true; const oldT = saveBtn.textContent; saveBtn.textContent = 'Сохранение...';
@@ -1064,7 +1060,8 @@ saveBtn.addEventListener('click', async () => {
       if (editingIndex >= 0) { o.items[editingIndex].product = product; o.items[editingIndex].kg = kg; o.editedAt = new Date().toLocaleString('ru-RU'); }
       else { o.items.push({ product: product, kg: kg }); o.editedAt = new Date().toLocaleString('ru-RU'); }
     });
-    if (editingIndex >= 0) resetForm(); else kgInput.value = '';
+    if (editingIndex >= 0) resetForm(); else { const ki2 = getKgInput(); if (ki2) ki2.value = ''; }
+    renderOrders();
   }
   catch (e) { alert('Не удалось сохранить: ' + e.message); } finally { saveBtn.disabled = false; saveBtn.textContent = oldT; }
 });
@@ -1080,6 +1077,7 @@ async function deleteItem(idx) {
       else o.editedAt = new Date().toLocaleString('ru-RU');
     });
     if (editingIndex === idx) resetForm(); else if (editingIndex > idx) editingIndex--;
+    renderOrders();
   }
   catch (e) { alert('Не удалось удалить: ' + e.message); }
 }
@@ -1108,7 +1106,6 @@ clearBtn.addEventListener('click', async () => {
   catch (e) { alert('Не удалось очистить: ' + e.message); }
 });
 
-// ── Экспорт ──
 function loadXlsxLib() {
   return new Promise((resolve, reject) => {
     if (window.XLSX) { resolve(); return; }
@@ -1231,7 +1228,6 @@ function exportToExcel() {
 }
 exportBtn.addEventListener('click', exportToExcel);
 
-// ── Таймер ──
 setInterval(() => {
   renderStartWarning();
   if (!currentUser) return;
@@ -1244,7 +1240,6 @@ setInterval(() => {
   if (wasEditable !== ed || wasOpen !== open) { renderOrders(); wasEditable = ed; wasOpen = open; }
 }, 1000);
 
-// ── Инициализация ──
 applyTheme();
 USERS = { [BUILTIN_ADMIN_KEY]: { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' } };
 syncFromCloud();
