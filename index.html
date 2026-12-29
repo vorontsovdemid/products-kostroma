@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
 <title>Продукты из Костромы</title>
 <style>
 :root {
@@ -21,6 +21,7 @@
   --sb-hover: #64748b; --tfoot-bg: #0f172a; --tfoot-text: #e0e0e0;
   --nav-bg: #1e293b; --nav-active: #3b82f6;
 }
+* { -webkit-tap-highlight-color: transparent; }
 body {
   font-family: Arial, sans-serif; color: var(--text);
   padding: 12px; margin: 0;
@@ -50,17 +51,18 @@ h1, h2, h3 { color: var(--text); margin-top: 0; }
 }
 .theme-btn:hover { background: var(--sb-hover); }
 .small-btn {
-  padding: 5px 10px; font-size: 13px;
+  padding: 6px 10px; font-size: 13px;
   background: var(--sb-bg); color: #fff;
   border: none; border-radius: 5px; cursor: pointer; margin: 0;
+  white-space: nowrap;
 }
 .small-btn:hover { background: var(--sb-hover); }
-.nav-tabs { display: flex; gap: 0; margin-bottom: 16px; border-bottom: 2px solid var(--border); }
+.nav-tabs { display: flex; gap: 0; margin-bottom: 16px; border-bottom: 2px solid var(--border); overflow-x: auto; }
 .nav-tab {
   background: transparent; color: var(--text);
   border: none; border-bottom: 3px solid transparent;
-  padding: 8px 18px; margin-bottom: 0; font-size: 15px;
-  cursor: pointer; border-radius: 0;
+  padding: 10px 18px; margin-bottom: 0; font-size: 15px;
+  cursor: pointer; border-radius: 0; white-space: nowrap;
 }
 .nav-tab:hover { background: var(--nav-bg); }
 .nav-tab.active { color: var(--primary); border-bottom-color: var(--nav-active); font-weight: 700; }
@@ -69,28 +71,28 @@ h1, h2, h3 { color: var(--text); margin-top: 0; }
 label { display: block; font-weight: 600; }
 .hint { font-weight: 400; font-size: 13px; color: var(--note); }
 input, select {
-  width: 100%; padding: 9px;
-  border: 1px solid var(--input-border); border-radius: 5px;
-  box-sizing: border-box; font-size: 15px;
+  width: 100%; padding: 11px;
+  border: 1px solid var(--input-border); border-radius: 6px;
+  box-sizing: border-box; font-size: 16px;
   background: var(--surface); color: var(--text);
 }
 button {
-  padding: 10px 16px; background: var(--primary); color: #fff;
-  border: none; border-radius: 5px; cursor: pointer;
+  padding: 11px 16px; background: var(--primary); color: #fff;
+  border: none; border-radius: 6px; cursor: pointer;
   font-size: 15px; margin-bottom: 8px;
 }
 button:hover { background: var(--primary-hover); }
 button:disabled { background: #ccc; cursor: not-allowed; color: #888; }
 .danger-btn { background: var(--danger); }
 .danger-btn:hover { background: var(--danger-hover); }
-.form-buttons { display: flex; gap: 8px; align-items: center; }
+.form-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .error { color: var(--danger); font-size: 14px; min-height: 20px; }
 .note { color: var(--note); font-size: 13px; }
 .link-btn {
   background: transparent; color: var(--primary);
   border: none; padding: 0; margin: 0;
   font-size: 14px; cursor: pointer; text-decoration: underline;
-  width: auto;
+  width: auto; white-space: normal;
 }
 .link-btn:hover { background: transparent; color: var(--primary-hover); }
 .start-warning {
@@ -131,28 +133,56 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
 }
 .product-field { display: flex; flex-direction: column; gap: 4px; }
 .product-label { font-weight: 600; }
-.product-row { display: flex; align-items: center; gap: 12px; }
-.product-row select { flex: 1; }
+.product-row { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.product-row select { flex: 1; min-width: 200px; }
 .product-thumb {
-  width: 350px; height: 350px; border-radius: 8px;
+  width: 200px; height: 200px; border-radius: 8px;
   border: 1px solid var(--input-border); object-fit: cover; flex-shrink: 0;
   background: var(--bg);
 }
 .product-thumb-wrap {
-  width: 350px; height: 350px; flex-shrink: 0; margin-left: auto;
+  width: 200px; height: 200px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   border-radius: 8px; border: 1px solid var(--input-border);
-  background: var(--bg); font-size: 175px;
+  background: var(--bg); font-size: 100px;
 }
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 10000; padding: 16px;
+}
+.modal {
+  background: var(--surface); color: var(--text);
+  border-radius: 10px; padding: 20px;
+  width: 100%; max-width: 420px;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+  max-height: 90vh; overflow-y: auto;
+}
+.modal h3 { margin-top: 0; }
+.modal .login-form { max-width: none; }
 @media (max-width: 520px) {
-  body { padding: 8px; } .container { padding: 16px; border-radius: 8px; }
-  h1 { font-size: 20px; } h2 { font-size: 17px; } h3 { font-size: 15px; }
-  th, td { padding: 6px 8px; font-size: 14px; }
-  .start-warning { font-size: 20px; padding: 18px 12px; }
+  body { padding: 6px; }
+  .container { padding: 14px; border-radius: 8px; }
+  h1 { font-size: 19px; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 15px; }
+  th, td { padding: 6px 8px; font-size: 13px; }
+  .start-warning { font-size: 18px; padding: 16px 10px; }
   .deadline-box { font-size: 13px; padding: 10px 12px; }
-  button { padding: 9px 14px; font-size: 14px; }
-  .nav-tab { padding: 8px 12px; font-size: 14px; }
-  .product-thumb, .product-thumb-wrap { width: 200px; height: 200px; font-size: 100px; margin-left: 0; }
+  button { padding: 10px 14px; font-size: 14px; }
+  .nav-tab { padding: 9px 12px; font-size: 14px; }
+  .product-row { flex-direction: column; }
+  .product-row select { min-width: 0; width: 100%; }
+  .product-thumb, .product-thumb-wrap { width: 100%; max-width: 220px; height: 180px; font-size: 80px; margin: 0 auto; }
+  .header { gap: 8px; }
+  .user-info { gap: 6px; }
+  .small-btn { padding: 7px 10px; font-size: 13px; }
+  .settings-row { flex-direction: column; align-items: stretch; }
+  .settings-row label { min-width: 0; }
+  .settings-row button { width: 100%; }
+  .btn-row { flex-direction: column; align-items: stretch; }
+  .btn-row button { width: 100%; }
+  .modal { padding: 16px; }
 }
 </style>
 </head>
@@ -193,6 +223,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
       <span id="sync-status" class="sync-info"></span>
       <button id="sync-btn" class="small-btn" type="button" title="Обновить">🔄</button>
       <span id="current-user"></span>
+      <button id="change-pass-btn" class="small-btn" type="button" title="Сменить пароль">🔑 Пароль</button>
       <button id="logout-btn" class="small-btn" type="button">Выйти</button>
       <button class="theme-btn" id="theme-toggle-app" type="button">🌙</button>
     </div>
@@ -316,6 +347,24 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   </div>
 </div>
 
+<!-- Модальное окно смены пароля -->
+<div id="pass-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <h3>Смена пароля</h3>
+    <div class="login-form">
+      <label>Текущий пароль:<input type="password" id="pass-current" autocomplete="current-password" /></label>
+      <label>Новый пароль:<input type="password" id="pass-new" autocomplete="new-password" /></label>
+      <label>Подтвердите новый пароль:<input type="password" id="pass-confirm" autocomplete="new-password" /></label>
+      <p id="pass-error" class="error"></p>
+      <div class="form-buttons">
+        <button type="button" id="pass-save">Сохранить</button>
+        <button type="button" id="pass-cancel" class="small-btn">Отмена</button>
+      </div>
+      <p class="note">После смены пароля потребуется войти заново.</p>
+    </div>
+  </div>
+</div>
+
 <script>
 window.onerror = function (msg, src, line) {
   var el = document.getElementById('js-error');
@@ -380,6 +429,9 @@ const themeToggleLogin = $('theme-toggle-login'), themeToggleApp = $('theme-togg
 const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
+const changePassBtn = $('change-pass-btn');
+const passModal = $('pass-modal'), passCurrent = $('pass-current'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
+const passError = $('pass-error'), passSaveBtn = $('pass-save'), passCancelBtn = $('pass-cancel');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
@@ -1106,6 +1158,52 @@ clearBtn.addEventListener('click', async () => {
   catch (e) { alert('Не удалось очистить: ' + e.message); }
 });
 
+// ── Смена пароля самим пользователем ──
+function openPassModal() {
+  passCurrent.value = ''; passNew.value = ''; passConfirm.value = '';
+  passError.textContent = '';
+  passModal.classList.remove('hidden');
+  passCurrent.focus();
+}
+function closePassModal() {
+  passModal.classList.add('hidden');
+}
+changePassBtn.addEventListener('click', openPassModal);
+passCancelBtn.addEventListener('click', closePassModal);
+passModal.addEventListener('click', (e) => { if (e.target === passModal) closePassModal(); });
+
+passSaveBtn.addEventListener('click', async () => {
+  if (!currentUser) return;
+  const cur = passCurrent.value;
+  const nw = passNew.value;
+  const cf = passConfirm.value;
+  passError.textContent = '';
+  const user = USERS[currentUser.name];
+  if (!user) { passError.textContent = 'Пользователь не найден.'; return; }
+  if (user.password !== cur) { passError.textContent = 'Неверный текущий пароль.'; return; }
+  if (!nw) { passError.textContent = 'Укажите новый пароль.'; return; }
+  if (nw.length < 4) { passError.textContent = 'Пароль должен быть не короче 4 символов.'; return; }
+  if (nw !== cf) { passError.textContent = 'Пароли не совпадают.'; return; }
+  passSaveBtn.disabled = true; const oldT = passSaveBtn.textContent; passSaveBtn.textContent = 'Сохранение...';
+  try {
+    await updateCloudData(data => {
+      if (!data.users) data.users = {};
+      if (!data.users[currentUser.name]) data.users[currentUser.name] = {};
+      data.users[currentUser.name].password = nw;
+    });
+    closePassModal();
+    alert('Пароль изменён. Войдите заново.');
+    currentUser = null; resetForm();
+    appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden');
+    loginError.textContent = '';
+  } catch (e) {
+    passError.textContent = 'Не удалось сохранить: ' + e.message;
+  } finally {
+    passSaveBtn.disabled = false; passSaveBtn.textContent = oldT;
+  }
+});
+
+// ── Экспорт ──
 function loadXlsxLib() {
   return new Promise((resolve, reject) => {
     if (window.XLSX) { resolve(); return; }
