@@ -86,6 +86,13 @@ button:disabled { background: #ccc; cursor: not-allowed; color: #888; }
 .form-buttons { display: flex; gap: 8px; align-items: center; }
 .error { color: var(--danger); font-size: 14px; min-height: 20px; }
 .note { color: var(--note); font-size: 13px; }
+.link-btn {
+  background: transparent; color: var(--primary);
+  border: none; padding: 0; margin: 0;
+  font-size: 14px; cursor: pointer; text-decoration: underline;
+  width: auto;
+}
+.link-btn:hover { background: transparent; color: var(--primary-hover); }
 .start-warning {
   color: var(--danger); font-size: 24px; font-weight: 700;
   text-align: center; margin: 20px 0; padding: 24px 16px;
@@ -160,11 +167,22 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   <div id="start-warning" class="start-warning hidden">
     ЗАКАЗЫ ПРИНИМАЮТСЯ С<br><span id="start-time-display"></span>
   </div>
-  <div class="login-form">
+
+  <div id="login-form-block" class="login-form">
     <label>Логин:<input type="text" id="login-name" autocomplete="username" placeholder="Логин" /></label>
     <label>Пароль:<input type="password" id="login-pass" autocomplete="current-password" placeholder="Пароль" /></label>
     <button type="button" id="login-btn">Войти</button>
     <p id="login-error" class="error"></p>
+    <p class="note">Нет аккаунта? <button type="button" id="show-register" class="link-btn">Регистрация</button></p>
+  </div>
+
+  <div id="register-form-block" class="login-form hidden">
+    <label>Имя:<input type="text" id="reg-name" placeholder="Ваше имя" /></label>
+    <label>Логин:<input type="text" id="reg-login" autocomplete="username" placeholder="Придумайте логин" /></label>
+    <label>Пароль:<input type="password" id="reg-pass" autocomplete="new-password" placeholder="Придумайте пароль" /></label>
+    <button type="button" id="register-btn">Отправить на модерацию</button>
+    <p id="register-error" class="error"></p>
+    <p class="note">Уже есть аккаунт? <button type="button" id="show-login" class="link-btn">Вход</button></p>
   </div>
 </div>
 
@@ -270,11 +288,22 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
 
   <div id="view-users" class="hidden">
     <div class="admin-section">
+      <h3>Запросы на регистрацию</h3>
+      <p class="note">Заявки от новых пользователей. Примите или отклоните каждую.</p>
+      <div id="requests-empty" class="note">Запросов нет.</div>
+      <div class="table-wrap">
+        <table id="requests-table">
+          <thead><tr><th>Имя</th><th>Логин</th><th>Пароль</th><th>Дата</th><th></th></tr></thead>
+          <tbody id="requests-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="admin-section">
       <h3>Пользователи</h3>
       <p class="note">Добавляйте, изменяйте и удаляйте учётные записи. Не забудьте нажать «Сохранить пользователей».</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Логин</th><th>Пароль</th><th>Роль</th><th></th></tr></thead>
+          <thead><tr><th>Имя</th><th>Логин</th><th>Пароль</th><th>Роль</th><th></th></tr></thead>
           <tbody id="users-body"></tbody>
         </table>
       </div>
@@ -293,11 +322,10 @@ window.onerror = function (msg, src, line) {
   if (el) { el.textContent = 'Ошибка скрипта: ' + msg + ' (строка ' + line + ')'; el.classList.remove('hidden'); }
 };
 
-// Встроенный администратор: значения по умолчанию, если в Firebase ещё нет записи
-const BUILTIN_ADMIN = { login: 'admin', password: 'admin123', role: 'admin' };
-const BUILTIN_ADMIN_KEY = BUILTIN_ADMIN.login; // 'admin' — ключ в data.users
+// Встроенный администратор
+const BUILTIN_ADMIN = { login: 'admin', name: 'admin', password: 'admin123', role: 'admin' };
+const BUILTIN_ADMIN_KEY = BUILTIN_ADMIN.login;
 
-// Динамический список пользователей
 let USERS = {};
 
 const CONFIG = {
@@ -330,6 +358,9 @@ const storage = (() => {
 const $ = id => document.getElementById(id);
 const loginScreen = $('login-screen'), appScreen = $('app-screen');
 const loginName = $('login-name'), loginPass = $('login-pass'), loginBtn = $('login-btn'), loginError = $('login-error');
+const loginFormBlock = $('login-form-block'), registerFormBlock = $('register-form-block');
+const showRegisterBtn = $('show-register'), showLoginBtn = $('show-login');
+const regName = $('reg-name'), regLogin = $('reg-login'), regPass = $('reg-pass'), registerBtn = $('register-btn'), registerError = $('register-error');
 const startWarning = $('start-warning'), startTimeDisplay = $('start-time-display');
 const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
 const viewOrders = $('view-orders'), viewSettings = $('view-settings'), viewUsers = $('view-users');
@@ -349,9 +380,11 @@ const currentUserEl = $('current-user'), logoutBtn = $('logout-btn');
 const themeToggleLogin = $('theme-toggle-login'), themeToggleApp = $('theme-toggle-app');
 const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
+const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
+let requests = {}; // заявки на регистрацию
 
 // ── Картинка товара ──
 function updateProductThumb() {
@@ -392,7 +425,7 @@ function syncInputsToProducts() {
 
 // ── Firebase ──
 function emptyCloudData() {
-  return { products: [], orders: {}, users: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
+  return { products: [], orders: {}, users: {}, requests: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
 }
 async function readCloudData() {
   const res = await fetch(DB_URL + '/data.json');
@@ -402,6 +435,7 @@ async function readCloudData() {
   if (!data.products || !Array.isArray(data.products)) data.products = [];
   if (!data.orders) data.orders = {};
   if (!data.users || typeof data.users !== 'object') data.users = {};
+  if (!data.requests || typeof data.requests !== 'object') data.requests = {};
   return data;
 }
 async function writeCloudData(data) {
@@ -425,23 +459,29 @@ function applyCloudData(data) {
   if (data.products && Array.isArray(data.products)) products = data.products;
   rebuildPriceMap();
   if (data.orders) orders = data.orders;
-  // Пересобираем USERS: встроенный администратор + пользователи из Firebase
+  // USERS
   USERS = {};
-  // Всегда добавляем встроенного админа (с данными из Firebase, если они есть)
   const adminFromCloud = data.users && data.users[BUILTIN_ADMIN_KEY];
   USERS[BUILTIN_ADMIN_KEY] = {
+    name: (adminFromCloud && adminFromCloud.name) ? String(adminFromCloud.name) : BUILTIN_ADMIN.name,
     password: (adminFromCloud && adminFromCloud.password) ? String(adminFromCloud.password) : BUILTIN_ADMIN.password,
     role: 'admin'
   };
   if (data.users && typeof data.users === 'object') {
     Object.keys(data.users).forEach(k => {
-      if (k === BUILTIN_ADMIN_KEY) return; // уже обработан
+      if (k === BUILTIN_ADMIN_KEY) return;
       const u = data.users[k];
       if (u && typeof u === 'object' && u.password && u.role) {
-        USERS[k] = { password: String(u.password), role: u.role === 'admin' ? 'admin' : 'user' };
+        USERS[k] = {
+          name: u.name ? String(u.name) : k,
+          password: String(u.password),
+          role: u.role === 'admin' ? 'admin' : 'user'
+        };
       }
     });
   }
+  // Запросы на регистрацию
+  requests = (data.requests && typeof data.requests === 'object') ? data.requests : {};
   deadline = data.deadline ? new Date(data.deadline) : null;
   startTime = data.startTime ? new Date(data.startTime) : null;
   storage.setItem('cloudCache', JSON.stringify(data));
@@ -453,6 +493,7 @@ function rerenderAll() {
   if (currentUser.role === 'admin') {
     renderPricesTable();
     renderUsersTable();
+    renderRequestsTable();
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
   }
@@ -617,19 +658,78 @@ savePricesBtn.addEventListener('click', async () => {
   finally { savePricesBtn.disabled = false; savePricesBtn.textContent = oldT; }
 });
 
+// ── Запросы на регистрацию ──
+function renderRequestsTable() {
+  const keys = Object.keys(requests || {});
+  requestsEmpty.classList.toggle('hidden', keys.length > 0);
+  requestsBody.innerHTML = '';
+  keys.forEach(key => {
+    const r = requests[key];
+    if (!r) return;
+    const tr = document.createElement('tr');
+    const tdName = document.createElement('td'); tdName.textContent = r.name || '';
+    const tdLogin = document.createElement('td'); tdLogin.textContent = r.login || key;
+    const tdPass = document.createElement('td'); tdPass.textContent = r.password || '';
+    const tdDate = document.createElement('td'); tdDate.textContent = r.date || '';
+    const tdAct = document.createElement('td');
+    const accBtn = document.createElement('button');
+    accBtn.textContent = '✅ Принять'; accBtn.className = 'small-btn';
+    accBtn.style.marginRight = '4px';
+    accBtn.addEventListener('click', () => acceptRequest(key));
+    const rejBtn = document.createElement('button');
+    rejBtn.textContent = '❌ Отклонить'; rejBtn.className = 'small-btn danger-btn';
+    rejBtn.addEventListener('click', () => rejectRequest(key));
+    tdAct.append(accBtn, rejBtn);
+    tr.append(tdName, tdLogin, tdPass, tdDate, tdAct);
+    requestsBody.appendChild(tr);
+  });
+}
+
+async function acceptRequest(key) {
+  const r = requests[key];
+  if (!r) return;
+  const login = (r.login || key).trim();
+  if (!login || !r.password) { alert('Некорректная заявка.'); return; }
+  if (USERS[login]) { alert('Логин «' + login + '» уже занят. Отклоните заявку или попросите пользователя выбрать другой логин.'); return; }
+  if (!confirm('Принять пользователя «' + (r.name || login) + '» (логин: ' + login + ')?')) return;
+  try {
+    await updateCloudData(data => {
+      if (!data.users) data.users = {};
+      data.users[login] = { name: r.name || login, password: String(r.password), role: 'user' };
+      if (data.requests) delete data.requests[key];
+    });
+    alert('Пользователь «' + (r.name || login) + '» добавлен.');
+  } catch (e) { alert('Не удалось принять заявку: ' + e.message); }
+}
+
+async function rejectRequest(key) {
+  const r = requests[key];
+  if (!r) return;
+  if (!confirm('Отклонить заявку «' + (r.name || r.login || key) + '»?')) return;
+  try {
+    await updateCloudData(data => {
+      if (data.requests) delete data.requests[key];
+    });
+  } catch (e) { alert('Не удалось отклонить заявку: ' + e.message); }
+}
+
 // ── Пользователи (админ) ──
 function renderUsersTable() {
   usersBody.innerHTML = '';
-  // Сначала всегда показываем встроенного администратора (без кнопки удаления, роль зафиксирована)
-  const adminData = USERS[BUILTIN_ADMIN_KEY] || { password: BUILTIN_ADMIN.password, role: 'admin' };
+  // Встроенный admin
+  const adminData = USERS[BUILTIN_ADMIN_KEY] || { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' };
   {
     const tr = document.createElement('tr');
+    const tdName = document.createElement('td');
+    const nameInp = document.createElement('input');
+    nameInp.type = 'text'; nameInp.value = adminData.name || 'admin';
+    nameInp.dataset.field = 'name';
+    tdName.appendChild(nameInp); tr.appendChild(tdName);
     const tdLogin = document.createElement('td');
     const loginInp = document.createElement('input');
     loginInp.type = 'text'; loginInp.value = BUILTIN_ADMIN_KEY;
     loginInp.dataset.field = 'login'; loginInp.dataset.orig = BUILTIN_ADMIN_KEY;
-    loginInp.disabled = true; // логин встроенного админа фиксирован
-    loginInp.style.opacity = '0.7';
+    loginInp.disabled = true; loginInp.style.opacity = '0.7';
     tdLogin.appendChild(loginInp); tr.appendChild(tdLogin);
     const tdPass = document.createElement('td');
     const passInp = document.createElement('input');
@@ -642,22 +742,24 @@ function renderUsersTable() {
     const o1 = document.createElement('option'); o1.value = 'user'; o1.textContent = 'Пользователь';
     const o2 = document.createElement('option'); o2.value = 'admin'; o2.textContent = 'Администратор';
     roleSel.appendChild(o1); roleSel.appendChild(o2);
-    roleSel.value = 'admin';
-    roleSel.disabled = true; // роль встроенного админа нельзя изменить
-    roleSel.style.opacity = '0.7';
+    roleSel.value = 'admin'; roleSel.disabled = true; roleSel.style.opacity = '0.7';
     tdRole.appendChild(roleSel); tr.appendChild(tdRole);
     const tdAct = document.createElement('td');
-    tdAct.textContent = '🔒'; // нет кнопки удаления
-    tdAct.title = 'Встроенного администратора нельзя удалить';
+    tdAct.textContent = '🔒'; tdAct.title = 'Встроенного администратора нельзя удалить';
     tdAct.style.textAlign = 'center';
     tr.appendChild(tdAct);
     usersBody.appendChild(tr);
   }
-  // Остальные пользователи из Firebase
+  // Остальные
   Object.keys(USERS).forEach(login => {
     if (login === BUILTIN_ADMIN_KEY) return;
     const u = USERS[login];
     const tr = document.createElement('tr');
+    const tdName = document.createElement('td');
+    const nameInp = document.createElement('input');
+    nameInp.type = 'text'; nameInp.value = u.name || login;
+    nameInp.dataset.field = 'name';
+    tdName.appendChild(nameInp); tr.appendChild(tdName);
     const tdLogin = document.createElement('td');
     const loginInp = document.createElement('input');
     loginInp.type = 'text'; loginInp.value = login;
@@ -692,6 +794,11 @@ function renderUsersTable() {
 
 addUserBtn.addEventListener('click', () => {
   const tr = document.createElement('tr');
+  const tdName = document.createElement('td');
+  const nameInp = document.createElement('input');
+  nameInp.type = 'text'; nameInp.value = ''; nameInp.placeholder = 'Имя';
+  nameInp.dataset.field = 'name';
+  tdName.appendChild(nameInp); tr.appendChild(tdName);
   const tdLogin = document.createElement('td');
   const loginInp = document.createElement('input');
   loginInp.type = 'text'; loginInp.value = ''; loginInp.placeholder = 'Логин';
@@ -725,9 +832,11 @@ saveUsersBtn.addEventListener('click', async () => {
   let ok = true;
   const seen = {};
   rows.forEach(tr => {
+    const nameInp = tr.querySelector('input[data-field="name"]');
     const loginInp = tr.querySelector('input[data-field="login"]');
     const passInp = tr.querySelector('input[data-field="password"]');
     const roleSel = tr.querySelector('select[data-field="role"]');
+    const nm = (nameInp.value || '').trim();
     const login = (loginInp.value || '').trim();
     const pass = (passInp.value || '').trim();
     const role = roleSel.value === 'admin' ? 'admin' : 'user';
@@ -736,15 +845,13 @@ saveUsersBtn.addEventListener('click', async () => {
     if (seen[login]) { alert('Дубликат логина: ' + login); ok = false; return; }
     seen[login] = true;
     loginInp.style.borderColor = ''; passInp.style.borderColor = '';
-    newUsers[login] = { password: pass, role: role };
+    newUsers[login] = { name: nm || login, password: pass, role: role };
   });
   if (!ok) { alert('Проверьте: все логины и пароли должны быть заполнены.'); return; }
-  // Защита: встроенный админ должен остаться админом
   if (!newUsers[BUILTIN_ADMIN_KEY] || newUsers[BUILTIN_ADMIN_KEY].role !== 'admin') {
     alert('Встроенный администратор не может быть удалён или понижен в правах.');
     return;
   }
-  // Защита: текущий пользователь не должен потерять роль админа
   if (currentUser && currentUser.role === 'admin') {
     if (!newUsers[currentUser.name] || newUsers[currentUser.name].role !== 'admin') {
       alert('Нельзя снять роль администратора с самого себя.');
@@ -859,6 +966,7 @@ function switchView(w) {
     navUsersBtn.classList.add('active');
     viewUsers.classList.remove('hidden');
     renderUsersTable();
+    renderRequestsTable();
   }
 }
 navOrdersBtn.addEventListener('click', () => switchView('orders'));
@@ -872,13 +980,13 @@ function doLogin() {
   currentUser = { name: name, role: user.role };
   loginError.textContent = ''; loginName.value = ''; loginPass.value = '';
   loginScreen.classList.add('hidden'); appScreen.classList.remove('hidden');
-  currentUserEl.textContent = '👤 ' + currentUser.name + ' (' + (user.role === 'admin' ? 'админ' : 'пользователь') + ')';
+  currentUserEl.textContent = '👤 ' + (user.name || currentUser.name) + ' (' + (user.role === 'admin' ? 'админ' : 'пользователь') + ')';
   if (user.role === 'admin') {
     navTabs.classList.remove('hidden'); orderFormSection.classList.add('hidden');
     userOrdersSection.classList.add('hidden'); adminOrdersSection.classList.remove('hidden');
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
-    renderPricesTable(); renderUsersTable(); switchView('orders');
+    renderPricesTable(); renderUsersTable(); renderRequestsTable(); switchView('orders');
   } else {
     navTabs.classList.add('hidden'); orderFormSection.classList.remove('hidden');
     userOrdersSection.classList.remove('hidden'); adminOrdersSection.classList.add('hidden');
@@ -892,6 +1000,52 @@ loginName.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); }
 loginPass.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 logoutBtn.addEventListener('click', () => { currentUser = null; resetForm(); appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden'); renderStartWarning(); });
 syncBtn.addEventListener('click', () => { syncFromCloud(); });
+
+// ── Переключение Вход / Регистрация ──
+showRegisterBtn.addEventListener('click', () => {
+  loginFormBlock.classList.add('hidden');
+  registerFormBlock.classList.remove('hidden');
+  registerError.textContent = '';
+  regName.focus();
+});
+showLoginBtn.addEventListener('click', () => {
+  registerFormBlock.classList.add('hidden');
+  loginFormBlock.classList.remove('hidden');
+  registerError.textContent = '';
+  loginError.textContent = '';
+});
+
+// ── Регистрация (отправка заявки) ──
+registerBtn.addEventListener('click', async () => {
+  const nm = regName.value.trim();
+  const lg = regLogin.value.trim();
+  const pw = regPass.value;
+  registerError.textContent = '';
+  if (!nm) { registerError.textContent = 'Укажите имя.'; return; }
+  if (!lg) { registerError.textContent = 'Укажите логин.'; return; }
+  if (!pw) { registerError.textContent = 'Укажите пароль.'; return; }
+  if (lg === BUILTIN_ADMIN_KEY) { registerError.textContent = 'Этот логин занят.'; return; }
+  if (USERS[lg]) { registerError.textContent = 'Такой логин уже существует.'; return; }
+  // Проверяем, нет ли уже заявки с таким логином
+  const dup = Object.keys(requests || {}).some(k => (requests[k].login || k) === lg);
+  if (dup) { registerError.textContent = 'Заявка с таким логином уже отправлена. Ожидайте решения администратора.'; return; }
+  registerBtn.disabled = true; const oldT = registerBtn.textContent; registerBtn.textContent = 'Отправка...';
+  try {
+    const key = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    await updateCloudData(data => {
+      if (!data.requests) data.requests = {};
+      data.requests[key] = { name: nm, login: lg, password: pw, date: new Date().toLocaleString('ru-RU') };
+    });
+    regName.value = ''; regLogin.value = ''; regPass.value = '';
+    alert('Заявка отправлена на модерацию. После одобрения вы сможете войти.');
+    registerFormBlock.classList.add('hidden');
+    loginFormBlock.classList.remove('hidden');
+  } catch (e) {
+    registerError.textContent = 'Не удалось отправить: ' + e.message;
+  } finally {
+    registerBtn.disabled = false; registerBtn.textContent = oldT;
+  }
+});
 
 saveBtn.addEventListener('click', async () => {
   if (!isOrderingOpen()) { alert('Приём заказов ещё не начался'); return; }
@@ -1092,7 +1246,7 @@ setInterval(() => {
 
 // ── Инициализация ──
 applyTheme();
-USERS = { [BUILTIN_ADMIN_KEY]: { password: BUILTIN_ADMIN.password, role: 'admin' } };
+USERS = { [BUILTIN_ADMIN_KEY]: { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' } };
 syncFromCloud();
 </script>
 </body>
