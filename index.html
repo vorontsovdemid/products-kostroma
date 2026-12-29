@@ -455,7 +455,6 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   <div class="modal">
     <h3>Изменение пароля</h3>
     <div class="login-form">
-      <label>Текущий пароль:<input type="password" id="pass-current" autocomplete="current-password" /></label>
       <label>Новый пароль:<input type="password" id="pass-new" autocomplete="new-password" /></label>
       <label>Подтвердите новый пароль:<input type="password" id="pass-confirm" autocomplete="new-password" /></label>
       <p id="pass-error" class="error"></p>
@@ -535,7 +534,7 @@ const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
 const changePassBtn = $('change-pass-btn');
-const passModal = $('pass-modal'), passCurrent = $('pass-current'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
+const passModal = $('pass-modal'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
 const passError = $('pass-error'), passSaveBtn = $('pass-save'), passCancelBtn = $('pass-cancel');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
@@ -1367,10 +1366,10 @@ clearBtn.addEventListener('click', async () => {
 });
 
 function openPassModal() {
-  passCurrent.value = ''; passNew.value = ''; passConfirm.value = '';
+  passNew.value = ''; passConfirm.value = '';
   passError.textContent = '';
   passModal.classList.remove('hidden');
-  passCurrent.focus();
+  passNew.focus();
 }
 function closePassModal() { passModal.classList.add('hidden'); }
 changePassBtn.addEventListener('click', openPassModal);
@@ -1379,13 +1378,11 @@ passModal.addEventListener('click', (e) => { if (e.target === passModal) closePa
 
 passSaveBtn.addEventListener('click', async () => {
   if (!currentUser) return;
-  const cur = passCurrent.value;
   const nw = passNew.value;
   const cf = passConfirm.value;
   passError.textContent = '';
   const user = USERS[currentUser.name];
   if (!user) { passError.textContent = 'Пользователь не найден.'; return; }
-  if (user.password !== cur) { passError.textContent = 'Неверный текущий пароль.'; return; }
   if (!nw) { passError.textContent = 'Укажите новый пароль.'; return; }
   if (nw.length < 4) { passError.textContent = 'Пароль должен быть не короче 4 символов.'; return; }
   if (nw !== cf) { passError.textContent = 'Пароли не совпадают.'; return; }
@@ -1555,9 +1552,6 @@ setInterval(() => {
 applyTheme();
 USERS = { [BUILTIN_ADMIN_KEY]: { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' } };
 
-// Попытка восстановить сессию после загрузки страницы.
-// Сначала синхронизируемся с облаком (чтобы подтянуть актуальных пользователей),
-// затем, если сессия есть и пользователь всё ещё существует — входим автоматически.
 (async function init() {
   await syncFromCloud();
   const s = loadSession();
