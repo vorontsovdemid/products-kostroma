@@ -506,6 +506,8 @@ const storage = (() => {
   catch (e) { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k,v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } }; }
 })();
 
+const SESSION_KEY = 'session';
+
 const $ = id => document.getElementById(id);
 const loginScreen = $('login-screen'), appScreen = $('app-screen');
 const loginName = $('login-name'), loginPass = $('login-pass'), loginBtn = $('login-btn'), loginError = $('login-error');
@@ -541,6 +543,23 @@ let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen 
 let requests = {};
 
 function getKgInput() { return document.getElementById('kg'); }
+
+function saveSession() {
+  if (!currentUser) return;
+  try { storage.setItem(SESSION_KEY, JSON.stringify({ name: currentUser.name, role: currentUser.role })); } catch (e) {}
+}
+function clearSession() {
+  try { storage.removeItem(SESSION_KEY); } catch (e) {}
+}
+function loadSession() {
+  try {
+    const raw = storage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || !s.name) return null;
+    return s;
+  } catch (e) { return null; }
+}
 
 function updateProductThumb() {
   const name = productSelect.value;
@@ -1201,12 +1220,12 @@ navOrdersBtn.addEventListener('click', () => switchView('orders'));
 navSettingsBtn.addEventListener('click', () => switchView('settings'));
 navUsersBtn.addEventListener('click', () => switchView('users'));
 
-function doLogin() {
-  const name = loginName.value.trim(), pass = loginPass.value, user = USERS[name];
-  if (!user || user.password !== pass) { loginError.textContent = 'Неверный логин или пароль'; return; }
-  if (user.role !== 'admin' && !isOrderingOpen()) { loginError.textContent = 'Заказывать можно только с ' + (startTime ? startTime.toLocaleString('ru-RU') : ''); return; }
-  currentUser = { name: name, role: user.role };
-  loginError.textContent = ''; loginName.value = ''; loginPass.value = '';
+function enterApp(login) {
+  const user = USERS[login];
+  if (!user) return false;
+  currentUser = { name: login, role: user.role };
+  saveSession();
+  loginError.textContent = '';
   loginScreen.classList.add('hidden'); appScreen.classList.remove('hidden');
   currentUserEl.textContent = '👤 ' + (user.name || currentUser.name) + ' (' + (user.role === 'admin' ? 'админ' : 'пользователь') + ')';
   if (user.role === 'admin') {
@@ -1221,12 +1240,22 @@ function doLogin() {
     viewSettings.classList.add('hidden'); viewUsers.classList.add('hidden');
     switchView('orders');
   }
-  fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders(); syncFromCloud();
+  fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders();
+  return true;
+}
+
+function doLogin() {
+  const name = loginName.value.trim(), pass = loginPass.value, user = USERS[name];
+  if (!user || user.password !== pass) { loginError.textContent = 'Неверный логин или пароль'; return; }
+  if (user.role !== 'admin' && !isOrderingOpen()) { loginError.textContent = 'Заказывать можно только с ' + (startTime ? startTime.toLocaleString('ru-RU') : ''); return; }
+  loginName.value = ''; loginPass.value = '';
+  enterApp(name);
+  syncFromCloud();
 }
 loginBtn.addEventListener('click', doLogin);
 loginName.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 loginPass.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-logoutBtn.addEventListener('click', () => { currentUser = null; resetForm(); appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden'); renderStartWarning(); });
+logoutBtn.addEventListener('click', () => { currentUser = null; clearSession(); resetForm(); appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden'); renderStartWarning(); });
 syncBtn.addEventListener('click', () => { syncFromCloud(); });
 
 showRegisterBtn.addEventListener('click', () => {
@@ -1369,7 +1398,7 @@ passSaveBtn.addEventListener('click', async () => {
     });
     closePassModal();
     alert('Пароль изменён. Войдите заново.');
-    currentUser = null; resetForm();
+    currentUser = null; clearSession(); resetForm();
     appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden');
     loginError.textContent = '';
   } catch (e) {
@@ -1525,7 +1554,18 @@ setInterval(() => {
 
 applyTheme();
 USERS = { [BUILTIN_ADMIN_KEY]: { name: BUILTIN_ADMIN.name, password: BUILTIN_ADMIN.password, role: 'admin' } };
-syncFromCloud();
+
+// Попытка восстановить сессию после загрузки страницы.
+// Сначала синхронизируемся с облаком (чтобы подтянуть актуальных пользователей),
+// затем, если сессия есть и пользователь всё ещё существует — входим автоматически.
+(async function init() {
+  await syncFromCloud();
+  const s = loadSession();
+  if (!s) return;
+  if (!USERS[s.name]) { clearSession(); return; }
+  if (USERS[s.name].role !== s.role) { clearSession(); return; }
+  enterApp(s.name);
+})();
 </script>
 </body>
 </html>
