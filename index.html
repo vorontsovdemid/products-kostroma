@@ -200,7 +200,6 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   .btn-row button { width: 100%; }
   .modal { padding: 16px; }
 
-  /* Универсальные карточки для админских таблиц */
   .resp-table { min-width: 0; }
   .resp-table thead { display: none; }
   .resp-table, .resp-table tbody, .resp-table tfoot,
@@ -242,7 +241,6 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   .resp-table tfoot td { color: var(--tfoot-text); }
   .resp-table tfoot td::before { color: var(--tfoot-text); }
 
-  /* Таблица заказов пользователя */
   #orders-table { min-width: 0; }
   #orders-table thead { display: none; }
   #orders-table, #orders-table tbody, #orders-table tfoot,
@@ -1093,6 +1091,7 @@ function renderOrders() {
 
 function renderAdminOrders() {
   const s = buildSummary();
+  const isPhone = window.matchMedia('(max-width: 520px)').matches;
   matrixHead.innerHTML = '';
   const thU = document.createElement('th'); thU.textContent = 'Заказчик'; matrixHead.appendChild(thU);
   s.ordered.forEach(p => { const th = document.createElement('th'); th.className = 'num'; th.textContent = p.name + ' (' + escapeHtml(p.unit || 'кг') + ')'; matrixHead.appendChild(th); });
@@ -1106,6 +1105,7 @@ function renderAdminOrders() {
     tr.appendChild(tdU);
     s.ordered.forEach(p => {
       const it = usr.items.find(i => i.product === p.name);
+      if (isPhone && !it) return;
       const td = document.createElement('td'); td.className = 'num';
       td.textContent = it ? fmtKg(it.kg) : '';
       td.setAttribute('data-label', p.name + ', ' + (p.unit || 'кг'));
@@ -1500,6 +1500,16 @@ function exportToExcel() {
   });
 }
 exportBtn.addEventListener('click', exportToExcel);
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (currentUser && currentUser.role === 'admin' && !viewOrders.classList.contains('hidden')) {
+      renderAdminOrders();
+    }
+  }, 200);
+});
 
 setInterval(() => {
   renderStartWarning();
