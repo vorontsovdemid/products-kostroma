@@ -741,7 +741,7 @@ function renderDeadline() {
   if (Date.now() < deadline.getTime()) {
     const dt = deadline.toLocaleString('ru-RU');
     const cd = formatCountdown(deadline.getTime() - Date.now());
-    deadlineText.innerHTML = '⏰ Правки до ' + escapeHtml(dt) + ' ' +
+    deadlineText.innerHTML = '⏰ Правки до ' + escapeHtml(dt) + '&nbsp;&nbsp;&nbsp;' +
       '<br class="deadline-br">' +
       'Осталось: ' + escapeHtml(cd);
   } else {
