@@ -711,6 +711,11 @@ function fmtKg(x) { return String(x).replace('.', ','); }
 function userTotal(order) { let s = 0; (order.items || []).forEach(i => { s += (i.kg || 0) * (PRICE_MAP[i.product] || 0); }); return s; }
 function getOrderedProducts() { return products.filter(p => Object.values(orders).some(o => (o.items || []).some(i => i.product === p.name))); }
 
+function displayNameFor(login) {
+  const u = USERS[login];
+  return (u && u.name) ? u.name : login;
+}
+
 function buildSummary() {
   const entries = Object.values(orders), ordered = getOrderedProducts();
   const byProduct = ordered.map(p => {
@@ -720,9 +725,10 @@ function buildSummary() {
   });
   const byUser = entries.map(o => ({
     user: o.user,
+    displayName: displayNameFor(o.user),
     items: (o.items || []).filter(i => ordered.some(p => p.name === i.product)),
     total: userTotal(o)
-  })).sort((a, b) => a.user.localeCompare(b.user));
+  })).sort((a, b) => (a.displayName || a.user).localeCompare(b.displayName || b.user));
   const grandTotal = byUser.reduce((s, u) => s + u.total, 0);
   return { ordered, byProduct, byUser, grandTotal };
 }
@@ -1119,7 +1125,9 @@ function renderAdminOrders() {
     matrixBody.innerHTML = '<tr><td colspan="' + (s.ordered.length + 2) + '" style="text-align:center;color:var(--note);" data-label="">Заказов нет</td></tr>';
   } else s.byUser.forEach(usr => {
     const tr = document.createElement('tr');
-    const tdU = document.createElement('td'); tdU.textContent = usr.user; tdU.setAttribute('data-label', 'Заказчик');
+    const tdU = document.createElement('td');
+    tdU.textContent = usr.displayName || usr.user;
+    tdU.setAttribute('data-label', 'Заказчик');
     tr.appendChild(tdU);
     s.ordered.forEach(p => {
       const it = usr.items.find(i => i.product === p.name);
@@ -1434,12 +1442,12 @@ function downloadFile(content, filename, mime) {
 
 function buildExportData() {
   const s = buildSummary();
-  const userNames = s.byUser.map(usr => usr.user);
+  const userNames = s.byUser.map(usr => usr.displayName || usr.user);
   const ordersData = [];
   s.byProduct.forEach(r => {
     const row = { 'Товар': r.product };
     userNames.forEach(un => {
-      const usr = s.byUser.find(uu => uu.user === un);
+      const usr = s.byUser.find(uu => (uu.displayName || uu.user) === un);
       const it = (usr.items || []).find(i => i.product === r.product);
       row[un] = it ? it.kg : 0;
     });
@@ -1447,7 +1455,7 @@ function buildExportData() {
   });
   const totalRow = { 'Товар': 'ИТОГО' };
   userNames.forEach(un => {
-    const usr = s.byUser.find(uu => uu.user === un);
+    const usr = s.byUser.find(uu => (uu.displayName || uu.user) === un);
     totalRow[un] = (usr.items || []).reduce((sum, i) => sum + (i.kg || 0), 0);
   });
   ordersData.push(totalRow);
@@ -1459,7 +1467,7 @@ function buildExportData() {
     row['Стоимость, руб'] = r.cost;
     return row;
   });
-  const debtsData = s.byUser.map(usr => ({ 'Заказчик': usr.user, 'Сумма, руб': usr.total }));
+  const debtsData = s.byUser.map(usr => ({ 'Заказчик': usr.displayName || usr.user, 'Сумма, руб': usr.total }));
   debtsData.push({ 'Заказчик': 'ИТОГО', 'Сумма, руб': s.grandTotal });
   return { ordersData, summaryData, debtsData, userNames };
 }
