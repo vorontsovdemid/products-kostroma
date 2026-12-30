@@ -110,6 +110,7 @@ button:disabled { background: #ccc; cursor: not-allowed; color: #888; }
   overflow-wrap: anywhere; word-break: break-word; white-space: normal;
   line-height: 1.4;
 }
+.deadline-br { display: none; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 12px; }
 table { width: 100%; border-collapse: collapse; min-width: 380px; }
 th, td {
@@ -185,6 +186,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   th, td { padding: 6px 8px; font-size: 13px; }
   .start-warning { font-size: 18px; padding: 16px 10px; }
   .deadline-box { font-size: 13px; padding: 10px 12px; }
+  .deadline-br { display: inline; }
   button { padding: 10px 14px; font-size: 14px; }
   .nav-tab { padding: 9px 12px; font-size: 14px; }
   .product-row { flex-direction: column; }
@@ -736,10 +738,15 @@ function buildSummary() {
 function renderDeadline() {
   if (!deadline) { deadlineBox.classList.add('hidden'); return; }
   deadlineBox.classList.remove('hidden');
-  if (Date.now() < deadline.getTime())
-    deadlineText.textContent = '⏰ Правки до ' + deadline.toLocaleString('ru-RU') + '  |  Осталось: ' + formatCountdown(deadline.getTime() - Date.now());
-  else
+  if (Date.now() < deadline.getTime()) {
+    const dt = deadline.toLocaleString('ru-RU');
+    const cd = formatCountdown(deadline.getTime() - Date.now());
+    deadlineText.innerHTML = '⏰ Правки до ' + escapeHtml(dt) +
+      '<br class="deadline-br">' +
+      'Осталось: ' + escapeHtml(cd);
+  } else {
     deadlineText.textContent = '⛔ Время истекло (' + deadline.toLocaleString('ru-RU') + '). Правки закрыты.';
+  }
 }
 function renderStartWarning() {
   if (!startTime || Date.now() >= startTime.getTime()) { startWarning.classList.add('hidden'); return; }
