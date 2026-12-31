@@ -335,6 +335,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   </div>
   <div id="nav-tabs" class="nav-tabs hidden">
     <button type="button" class="nav-tab active" id="nav-orders">Заказы</button>
+    <button type="button" class="nav-tab" id="nav-history">История</button>
     <button type="button" class="nav-tab" id="nav-settings">Настройки</button>
     <button type="button" class="nav-tab" id="nav-users">Пользователи</button>
   </div>
@@ -383,8 +384,22 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
         <h3>Действия</h3>
         <div class="btn-row">
           <button id="export-excel" type="button">Итоги → Excel</button>
-          <button id="clear-orders" class="danger-btn" type="button">Очистить все заказы</button>
+          <button id="archive-orders" class="danger-btn" type="button">Очистить заказы</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-history" class="hidden">
+    <div class="admin-section">
+      <h3>История заказов</h3>
+      <p class="note">Архивные периоды. Нажмите «Заказать ещё раз», чтобы повторить заказ.</p>
+      <div id="history-empty" class="note">История пуста.</div>
+      <div class="table-wrap">
+        <table id="history-table" class="resp-table">
+          <thead><tr><th>Период</th><th id="history-th-user">Заказчик</th><th class="num">Сумма, руб</th><th></th></tr></thead>
+          <tbody id="history-body"></tbody>
+        </table>
       </div>
     </div>
   </div>
@@ -516,8 +531,8 @@ const loginFormBlock = $('login-form-block'), registerFormBlock = $('register-fo
 const showRegisterBtn = $('show-register'), showLoginBtn = $('show-login');
 const regName = $('reg-name'), regLogin = $('reg-login'), regPass = $('reg-pass'), registerBtn = $('register-btn'), registerError = $('register-error');
 const startWarning = $('start-warning'), startTimeDisplay = $('start-time-display');
-const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
-const viewOrders = $('view-orders'), viewSettings = $('view-settings'), viewUsers = $('view-users');
+const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navHistoryBtn = $('nav-history'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
+const viewOrders = $('view-orders'), viewHistory = $('view-history'), viewSettings = $('view-settings'), viewUsers = $('view-users');
 const orderFormSection = $('order-form-section'), userOrdersSection = $('user-orders-section'), adminOrdersSection = $('admin-orders-section');
 const productSelect = $('product'), kgLabel = $('kg-label'), saveBtn = $('save-order'), cancelEditBtn = $('cancel-edit');
 const formTitle = $('form-title'), formNote = $('form-note');
@@ -529,12 +544,13 @@ const startInput = $('start-input'), setStartBtn = $('set-start'), clearStartBtn
 const pricesBody = $('prices-body'), savePricesBtn = $('save-prices'), addProductBtn = $('add-product');
 const matrixHead = $('matrix-head'), matrixBody = $('matrix-body'), matrixFoot = $('matrix-foot');
 const summaryHead = $('summary-head'), productSummaryBody = $('product-summary-body'), productSummaryFoot = $('product-summary-foot');
-const exportBtn = $('export-excel'), clearBtn = $('clear-orders');
+const exportBtn = $('export-excel'), archiveBtn = $('archive-orders');
 const currentUserEl = $('current-user'), logoutBtn = $('logout-btn');
 const themeToggleLogin = $('theme-toggle-login'), themeToggleApp = $('theme-toggle-app');
 const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
+const historyBody = $('history-body'), historyEmpty = $('history-empty'), historyThUser = $('history-th-user');
 const changePassBtn = $('change-pass-btn');
 const passModal = $('pass-modal'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
 const passError = $('pass-error'), passSaveBtn = $('pass-save'), passCancelBtn = $('pass-cancel');
@@ -542,6 +558,9 @@ const passError = $('pass-error'), passSaveBtn = $('pass-save'), passCancelBtn =
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
 let requests = {};
+let archive = [];
+let archiveCurrentPeriodId = null;
+let lastDeadlineArchive = null;
 
 function getKgInput() { return document.getElementById('kg'); }
 
@@ -603,7 +622,7 @@ function syncInputsToProducts() {
 }
 
 function emptyCloudData() {
-  return { products: [], orders: {}, users: {}, requests: {}, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
+  return { products: [], orders: {}, users: {}, requests: {}, archive: [], archiveCurrentPeriodId: null, lastDeadlineArchive: null, deadline: null, startTime: null, lastUpdated: new Date().toISOString() };
 }
 async function readCloudData() {
   const res = await fetch(DB_URL + '/data.json');
@@ -614,6 +633,9 @@ async function readCloudData() {
   if (!data.orders) data.orders = {};
   if (!data.users || typeof data.users !== 'object') data.users = {};
   if (!data.requests || typeof data.requests !== 'object') data.requests = {};
+  if (!data.archive || !Array.isArray(data.archive)) data.archive = [];
+  if (data.archiveCurrentPeriodId === undefined) data.archiveCurrentPeriodId = null;
+  if (data.lastDeadlineArchive === undefined) data.lastDeadlineArchive = null;
   return data;
 }
 async function writeCloudData(data) {
@@ -626,6 +648,10 @@ async function updateCloudData(mutator) {
   try {
     const data = await readCloudData();
     mutator(data);
+    if (data.archiveCurrentPeriodId && data.orders && Object.keys(data.orders).length > 0) {
+      const period = (data.archive || []).find(p => p && p.id === data.archiveCurrentPeriodId);
+      if (period) period.orders = data.orders;
+    }
     data.lastUpdated = new Date().toISOString();
     await writeCloudData(data);
     applyCloudData(data);
@@ -658,6 +684,9 @@ function applyCloudData(data) {
     });
   }
   requests = (data.requests && typeof data.requests === 'object') ? data.requests : {};
+  archive = Array.isArray(data.archive) ? data.archive : [];
+  archiveCurrentPeriodId = data.archiveCurrentPeriodId || null;
+  lastDeadlineArchive = data.lastDeadlineArchive || null;
   deadline = data.deadline ? new Date(data.deadline) : null;
   startTime = data.startTime ? new Date(data.startTime) : null;
   storage.setItem('cloudCache', JSON.stringify(data));
@@ -665,7 +694,7 @@ function applyCloudData(data) {
 }
 function rerenderAll() {
   if (!currentUser) return;
-  fillProducts(); updateProductThumb(); updateKgLabel(); renderOrders(); renderDeadline();
+  fillProducts(); updateProductThumb(); updateKgLabel(); renderOrders(); renderDeadline(); renderHistory();
   if (currentUser.role === 'admin') {
     renderPricesTable();
     renderUsersTable();
@@ -1192,6 +1221,110 @@ function renderAdminOrders() {
   productSummaryFoot.appendChild(ps);
 }
 
+function renderHistory() {
+  if (!currentUser) return;
+  const isAdmin = currentUser.role === 'admin';
+  if (historyThUser) historyThUser.classList.toggle('hidden', !isAdmin);
+  const entries = [];
+  (archive || []).forEach(period => {
+    if (!period || !period.orders) return;
+    const month = period.month || '';
+    const year = period.year || '';
+    Object.values(period.orders).forEach(o => {
+      if (!isAdmin && o.user !== currentUser.name) return;
+      entries.push({
+        periodLabel: (month + ' ' + year).trim(),
+        user: o.user,
+        displayName: displayNameFor(o.user),
+        items: o.items || [],
+        total: periodTotal(o),
+        date: period.date || '',
+        rawOrder: o
+      });
+    });
+  });
+  entries.sort((a, b) => {
+    const tA = a.date || '';
+    const tB = b.date || '';
+    if (tA !== tB) return tB.localeCompare(tA);
+    return (a.displayName || a.user).localeCompare(b.displayName || b.user);
+  });
+  historyEmpty.classList.toggle('hidden', entries.length > 0);
+  historyBody.innerHTML = '';
+  entries.forEach(e => {
+    const tr = document.createElement('tr');
+    const tdPeriod = document.createElement('td'); tdPeriod.textContent = e.periodLabel; tdPeriod.setAttribute('data-label', 'Период');
+    const tdSum = document.createElement('td'); tdSum.className = 'num'; tdSum.textContent = fmtRub(e.total); tdSum.setAttribute('data-label', 'Сумма, руб');
+    const tdAct = document.createElement('td'); tdAct.setAttribute('data-label', '');
+    if (!isAdmin) {
+      const btn = document.createElement('button');
+      btn.textContent = 'Заказать ещё раз';
+      btn.className = 'small-btn';
+      btn.addEventListener('click', () => repeatOrder(e.rawOrder));
+      tdAct.appendChild(btn);
+    }
+    if (isAdmin) {
+      const tdUser = document.createElement('td');
+      tdUser.textContent = e.displayName || e.user;
+      tdUser.setAttribute('data-label', 'Заказчик');
+      tr.append(tdPeriod, tdUser, tdSum, tdAct);
+    } else {
+      tr.append(tdPeriod, tdSum, tdAct);
+    }
+    historyBody.appendChild(tr);
+  });
+}
+
+function periodTotal(order) {
+  let s = 0;
+  (order.items || []).forEach(i => {
+    s += (i.kg || 0) * (PRICE_MAP[i.product] || 0);
+  });
+  return s;
+}
+
+async function repeatOrder(archivedOrder) {
+  if (!currentUser) return;
+  if (currentUser.role === 'admin') return;
+  if (!isOrderingOpen()) { alert('Приём заказов ещё не начался'); return; }
+  if (!isEditable()) { alert('Срок приёма правок истёк'); return; }
+  const items = (archivedOrder && archivedOrder.items) || [];
+  if (items.length === 0) { alert('В этом заказе нет товаров.'); return; }
+  const existing = orders[currentUser.name];
+  const existingItems = existing ? (existing.items || []) : [];
+  const existingNames = new Set(existingItems.map(i => i.product));
+  const toAdd = [];
+  const skipped = [];
+  items.forEach(i => {
+    if (!i.product) return;
+    if (existingNames.has(i.product)) { skipped.push(i.product); return; }
+    if (!PRICE_MAP[i.product]) { skipped.push(i.product); return; }
+    toAdd.push({ product: i.product, kg: i.kg });
+  });
+  if (toAdd.length === 0) {
+    alert('Все товары из этого заказа уже есть в текущем заказе (или больше не продаются).');
+    return;
+  }
+  if (!confirm('Добавить ' + toAdd.length + ' товар(ов) в текущий заказ?' +
+    (skipped.length ? '\nПропущены: ' + skipped.join(', ') : ''))) return;
+  try {
+    await updateCloudData(data => {
+      if (!data.orders) data.orders = {};
+      if (!data.orders[currentUser.name]) {
+        data.orders[currentUser.name] = { user: currentUser.name, items: [], date: new Date().toLocaleString('ru-RU'), editedAt: '' };
+      }
+      const o = data.orders[currentUser.name];
+      toAdd.forEach(i => o.items.push({ product: i.product, kg: i.kg }));
+      o.editedAt = new Date().toLocaleString('ru-RU');
+    });
+    alert('Товары добавлены в текущий заказ.');
+    renderOrders();
+    switchView('orders');
+  } catch (e) {
+    alert('Не удалось добавить: ' + e.message);
+  }
+}
+
 function startEditItem(idx) {
   const o = orders[currentUser.name];
   if (!o || !isEditable() || !isOrderingOpen()) return;
@@ -1210,15 +1343,22 @@ function resetForm() {
 }
 
 function switchView(w) {
+  if (!currentUser) return;
+  if (currentUser.role !== 'admin' && (w === 'settings' || w === 'users')) w = 'orders';
   navOrdersBtn.classList.remove('active');
+  navHistoryBtn.classList.remove('active');
   navSettingsBtn.classList.remove('active');
   navUsersBtn.classList.remove('active');
   viewOrders.classList.add('hidden');
+  viewHistory.classList.add('hidden');
   viewSettings.classList.add('hidden');
   viewUsers.classList.add('hidden');
   if (w === 'orders') {
     navOrdersBtn.classList.add('active');
     viewOrders.classList.remove('hidden'); renderOrders();
+  } else if (w === 'history') {
+    navHistoryBtn.classList.add('active');
+    viewHistory.classList.remove('hidden'); renderHistory();
   } else if (w === 'settings') {
     navSettingsBtn.classList.add('active');
     viewSettings.classList.remove('hidden');
@@ -1231,6 +1371,7 @@ function switchView(w) {
   }
 }
 navOrdersBtn.addEventListener('click', () => switchView('orders'));
+navHistoryBtn.addEventListener('click', () => switchView('history'));
 navSettingsBtn.addEventListener('click', () => switchView('settings'));
 navUsersBtn.addEventListener('click', () => switchView('users'));
 
@@ -1243,18 +1384,26 @@ function enterApp(login) {
   loginScreen.classList.add('hidden'); appScreen.classList.remove('hidden');
   currentUserEl.textContent = '👤 ' + (user.name || currentUser.name) + ' (' + (user.role === 'admin' ? 'админ' : 'пользователь') + ')';
   if (user.role === 'admin') {
-    navTabs.classList.remove('hidden'); orderFormSection.classList.add('hidden');
+    navOrdersBtn.textContent = 'Заказы';
+    navTabs.classList.remove('hidden');
+    navSettingsBtn.classList.remove('hidden');
+    navUsersBtn.classList.remove('hidden');
+    orderFormSection.classList.add('hidden');
     userOrdersSection.classList.add('hidden'); adminOrdersSection.classList.remove('hidden');
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
     renderPricesTable(); renderUsersTable(); renderRequestsTable(); switchView('orders');
   } else {
-    navTabs.classList.add('hidden'); orderFormSection.classList.remove('hidden');
+    navOrdersBtn.textContent = 'Заказ';
+    navTabs.classList.remove('hidden');
+    navSettingsBtn.classList.add('hidden');
+    navUsersBtn.classList.add('hidden');
+    orderFormSection.classList.remove('hidden');
     userOrdersSection.classList.remove('hidden'); adminOrdersSection.classList.add('hidden');
     viewSettings.classList.add('hidden'); viewUsers.classList.add('hidden');
     switchView('orders');
   }
-  fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders();
+  fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders(); renderHistory();
   return true;
 }
 
@@ -1367,18 +1516,93 @@ clearStartBtn.addEventListener('click', async () => {
 });
 setDeadlineBtn.addEventListener('click', async () => {
   if (!deadlineInput.value) { alert('Выберите дату и время'); return; }
-  try { await updateCloudData(data => { data.deadline = new Date(deadlineInput.value).toISOString(); }); alert('Дедлайн установлен.'); }
+  try {
+    await updateCloudData(data => {
+      data.deadline = new Date(deadlineInput.value).toISOString();
+      data.lastDeadlineArchive = null;
+    });
+    alert('Дедлайн установлен.');
+  }
   catch (e) { alert('Не удалось сохранить: ' + e.message); }
 });
 clearDeadlineBtn.addEventListener('click', async () => {
-  try { await updateCloudData(data => { data.deadline = null; }); deadlineInput.value = ''; alert('Дедлайн снят.'); }
+  try {
+    await updateCloudData(data => {
+      data.deadline = null;
+      data.lastDeadlineArchive = null;
+    });
+    deadlineInput.value = '';
+    alert('Дедлайн снят.');
+  }
   catch (e) { alert('Не удалось сохранить: ' + e.message); }
 });
-clearBtn.addEventListener('click', async () => {
-  if (!confirm('Удалить все заказы? Действие нельзя отменить.')) return;
-  try { await updateCloudData(data => { data.orders = {}; }); }
-  catch (e) { alert('Не удалось очистить: ' + e.message); }
+
+archiveBtn.addEventListener('click', async () => {
+  if (!confirm('Очистить все заказы? Они будут перенесены в историю.')) return;
+  try {
+    await updateCloudData(data => {
+      if (data.archiveCurrentPeriodId) {
+        data.archiveCurrentPeriodId = null;
+        data.orders = {};
+        return;
+      }
+      const currentOrders = data.orders || {};
+      if (Object.keys(currentOrders).length > 0) {
+        const now = new Date();
+        const monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+        const id = 'p_' + Date.now();
+        if (!Array.isArray(data.archive)) data.archive = [];
+        data.archive.push({
+          id: id,
+          month: monthNames[now.getMonth()],
+          year: now.getFullYear(),
+          date: now.toISOString(),
+          orders: currentOrders
+        });
+      }
+      data.orders = {};
+    });
+    alert('Заказы перенесены в архив.');
+  } catch (e) {
+    alert('Не удалось перенести: ' + e.message);
+  }
 });
+
+async function maybeArchiveOnDeadline() {
+  if (!currentUser || currentUser.role !== 'admin') return;
+  if (!deadline) return;
+  if (Date.now() < deadline.getTime()) return;
+  if (isUpdating) return;
+  if (lastDeadlineArchive === deadline.toISOString()) return;
+  try {
+    const data = await readCloudData();
+    if (data.lastDeadlineArchive === deadline.toISOString()) return;
+    if (!data.orders || Object.keys(data.orders).length === 0) {
+      await updateCloudData(d => { d.lastDeadlineArchive = deadline.toISOString(); });
+      return;
+    }
+    if (data.archiveCurrentPeriodId) {
+      await updateCloudData(d => { d.lastDeadlineArchive = deadline.toISOString(); });
+      return;
+    }
+    const now = new Date();
+    const monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    const id = 'p_' + Date.now();
+    await updateCloudData(d => {
+      if (!Array.isArray(d.archive)) d.archive = [];
+      d.archive.push({
+        id: id,
+        month: monthNames[now.getMonth()],
+        year: now.getFullYear(),
+        date: now.toISOString(),
+        deadlineKey: deadline.toISOString(),
+        orders: d.orders
+      });
+      d.archiveCurrentPeriodId = id;
+      d.lastDeadlineArchive = deadline.toISOString();
+    });
+  } catch (e) { /* игнорируем */ }
+}
 
 function openPassModal() {
   passNew.value = ''; passConfirm.value = '';
@@ -1556,6 +1780,7 @@ setInterval(() => {
   renderStartWarning();
   if (!currentUser) return;
   renderDeadline();
+  maybeArchiveOnDeadline();
   const open = isOrderingOpen(), ed = isEditable();
   saveBtn.disabled = !ed || !open;
   if (!open) formNote.textContent = 'Приём заказов ещё не начался.';
@@ -1574,6 +1799,7 @@ USERS = { [BUILTIN_ADMIN_KEY]: { name: BUILTIN_ADMIN.name, password: BUILTIN_ADM
   if (!USERS[s.name]) { clearSession(); return; }
   if (USERS[s.name].role !== s.role) { clearSession(); return; }
   enterApp(s.name);
+  maybeArchiveOnDeadline();
 })();
 </script>
 </body>
