@@ -701,6 +701,8 @@ function rerenderAll() {
     renderRequestsTable();
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
     if (startTime) startInput.value = toLocalInputValue(startTime);
+  } else {
+    updateOrderFormVisibility();
   }
   renderStartWarning();
 }
@@ -1342,6 +1344,27 @@ function resetForm() {
   cancelEditBtn.classList.add('hidden'); formNote.textContent = '';
 }
 
+function updateOrderFormVisibility() {
+  if (!currentUser) return;
+  if (currentUser.role === 'admin') return;
+  const open = isOrderingOpen();
+  const ed = isEditable();
+  const canEdit = open && ed;
+  saveBtn.classList.toggle('hidden', !canEdit);
+  kgLabel.classList.toggle('hidden', !canEdit);
+  if (!canEdit) {
+    cancelEditBtn.classList.add('hidden');
+  }
+  if (!canEdit) {
+    formTitle.textContent = !open ? 'Приём заказов ещё не начался' : 'Приём заказов закрыт';
+    if (!open) formNote.textContent = 'Приём заказов ещё не начался.';
+    else formNote.textContent = 'Срок истёк — добавление и правка закрыты.';
+  } else {
+    formTitle.textContent = editingIndex >= 0 ? 'Редактировать товар' : 'Добавить товар в заказ';
+    if (editingIndex < 0) formNote.textContent = '';
+  }
+}
+
 function switchView(w) {
   if (!currentUser) return;
   if (currentUser.role !== 'admin' && (w === 'settings' || w === 'users')) w = 'orders';
@@ -1404,6 +1427,7 @@ function enterApp(login) {
     switchView('orders');
   }
   fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders(); renderHistory();
+  if (user.role !== 'admin') updateOrderFormVisibility();
   return true;
 }
 
@@ -1485,6 +1509,7 @@ saveBtn.addEventListener('click', async () => {
     });
     if (editingIndex >= 0) resetForm(); else { const ki2 = getKgInput(); if (ki2) ki2.value = ''; }
     renderOrders();
+    updateOrderFormVisibility();
   }
   catch (e) { alert('Не удалось сохранить: ' + e.message); } finally { saveBtn.disabled = false; saveBtn.textContent = oldT; }
 });
@@ -1501,6 +1526,7 @@ async function deleteItem(idx) {
     });
     if (editingIndex === idx) resetForm(); else if (editingIndex > idx) editingIndex--;
     renderOrders();
+    updateOrderFormVisibility();
   }
   catch (e) { alert('Не удалось удалить: ' + e.message); }
 }
@@ -1781,11 +1807,8 @@ setInterval(() => {
   if (!currentUser) return;
   renderDeadline();
   maybeArchiveOnDeadline();
+  updateOrderFormVisibility();
   const open = isOrderingOpen(), ed = isEditable();
-  saveBtn.disabled = !ed || !open;
-  if (!open) formNote.textContent = 'Приём заказов ещё не начался.';
-  else if (!ed) formNote.textContent = 'Срок истёк — добавление и правка закрыты.';
-  else if (editingIndex < 0) formNote.textContent = '';
   if (wasEditable !== ed || wasOpen !== open) { renderOrders(); wasEditable = ed; wasOpen = open; }
 }, 1000);
 
