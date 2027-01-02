@@ -63,9 +63,28 @@ h1, h2, h3 { color: var(--text); margin-top: 0; }
   border: none; border-bottom: 3px solid transparent;
   padding: 10px 18px; margin-bottom: 0; font-size: 15px;
   cursor: pointer; border-radius: 0; white-space: nowrap;
+  position: relative;
 }
 .nav-tab:hover { background: var(--nav-bg); }
 .nav-tab.active { color: var(--primary); border-bottom-color: var(--nav-active); font-weight: 700; }
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  line-height: 1;
+}
 .login-form { display: flex; flex-direction: column; gap: 12px; max-width: 420px; }
 .order-form { display: flex; flex-direction: column; gap: 12px; }
 label { display: block; font-weight: 600; }
@@ -210,6 +229,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   .deadline-br { display: inline; }
   button { padding: 10px 14px; font-size: 14px; }
   .nav-tab { padding: 9px 12px; font-size: 14px; }
+  .nav-badge { top: 2px; right: 0; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
   .product-row { flex-direction: column; }
   .product-row select { min-width: 0; width: 100%; }
   .product-thumb, .product-thumb-wrap { width: 100%; max-width: 220px; height: 180px; font-size: 80px; margin: 0 auto; }
@@ -365,7 +385,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
     <button type="button" class="nav-tab active" id="nav-orders">Заказы</button>
     <button type="button" class="nav-tab" id="nav-history">История</button>
     <button type="button" class="nav-tab" id="nav-settings">Настройки</button>
-    <button type="button" class="nav-tab" id="nav-users">Пользователи</button>
+    <button type="button" class="nav-tab" id="nav-users">Пользователи<span id="nav-users-badge" class="nav-badge hidden">0</span></button>
   </div>
   <div id="deadline-box" class="deadline-box hidden"><span id="deadline-text"></span></div>
 
@@ -469,6 +489,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   <div id="view-users" class="hidden">
     <div class="admin-section">
       <h3>Запросы на регистрацию</h3>
+      <p id="requests-count-line" class="deadline-box hidden" style="margin:8px 0"><span id="requests-count"></span></p>
       <p class="note">Заявки от новых пользователей. Примите или отклоните каждую.</p>
       <div id="requests-empty" class="note">Запросов нет.</div>
       <div class="table-wrap">
@@ -575,6 +596,7 @@ const showRegisterBtn = $('show-register'), showLoginBtn = $('show-login');
 const regName = $('reg-name'), regLogin = $('reg-login'), regPass = $('reg-pass'), registerBtn = $('register-btn'), registerError = $('register-error');
 const startWarning = $('start-warning'), startTimeDisplay = $('start-time-display');
 const navTabs = $('nav-tabs'), navOrdersBtn = $('nav-orders'), navHistoryBtn = $('nav-history'), navSettingsBtn = $('nav-settings'), navUsersBtn = $('nav-users');
+const navUsersBadge = $('nav-users-badge');
 const viewOrders = $('view-orders'), viewHistory = $('view-history'), viewSettings = $('view-settings'), viewUsers = $('view-users');
 const orderFormSection = $('order-form-section'), userOrdersSection = $('user-orders-section'), adminOrdersSection = $('admin-orders-section');
 const productSelect = $('product'), kgLabel = $('kg-label'), saveBtn = $('save-order'), cancelEditBtn = $('cancel-edit');
@@ -593,6 +615,7 @@ const themeToggleLogin = $('theme-toggle-login'), themeToggleApp = $('theme-togg
 const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
+const requestsCountLine = $('requests-count-line'), requestsCount = $('requests-count');
 const historyBody = $('history-body'), historyEmpty = $('history-empty'), historyThUser = $('history-th-user');
 const changePassBtn = $('change-pass-btn'), changeLoginBtn = $('change-login-btn');
 const passModal = $('pass-modal'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
@@ -736,10 +759,23 @@ function applyCloudData(data) {
   startTime = data.startTime ? new Date(data.startTime) : null;
   storage.setItem('cloudCache', JSON.stringify(data));
   lastSync = new Date(); updateSyncStatus('ok');
+  updateUsersBadge();
+}
+function updateUsersBadge() {
+  if (!navUsersBadge) return;
+  const count = Object.keys(requests || {}).length;
+  if (count > 0) {
+    navUsersBadge.textContent = String(count);
+    navUsersBadge.classList.remove('hidden');
+  } else {
+    navUsersBadge.classList.add('hidden');
+    navUsersBadge.textContent = '0';
+  }
 }
 function rerenderAll() {
   if (!currentUser) return;
   fillProducts(); updateProductThumb(); updateKgLabel(); renderOrders(); renderDeadline(); renderHistory();
+  updateUsersBadge();
   if (currentUser.role === 'admin') {
     renderPricesTable();
     renderUsersTable();
@@ -938,6 +974,15 @@ savePricesBtn.addEventListener('click', async () => {
 function renderRequestsTable() {
   const keys = Object.keys(requests || {});
   requestsEmpty.classList.toggle('hidden', keys.length > 0);
+  if (requestsCountLine) {
+    if (keys.length > 0) {
+      requestsCountLine.classList.remove('hidden');
+      requestsCount.textContent = 'Запросов на модерацию: ' + keys.length;
+    } else {
+      requestsCountLine.classList.add('hidden');
+      requestsCount.textContent = '';
+    }
+  }
   requestsBody.innerHTML = '';
   keys.forEach(key => {
     const r = requests[key];
@@ -1458,6 +1503,7 @@ function enterApp(login) {
     navTabs.classList.remove('hidden');
     navSettingsBtn.classList.remove('hidden');
     navUsersBtn.classList.remove('hidden');
+    navUsersBadge.classList.remove('hidden');
     orderFormSection.classList.add('hidden');
     userOrdersSection.classList.add('hidden'); adminOrdersSection.classList.remove('hidden');
     if (deadline) deadlineInput.value = toLocalInputValue(deadline);
@@ -1470,6 +1516,7 @@ function enterApp(login) {
     navTabs.classList.remove('hidden');
     navSettingsBtn.classList.add('hidden');
     navUsersBtn.classList.add('hidden');
+    navUsersBadge.classList.add('hidden');
     orderFormSection.classList.remove('hidden');
     userOrdersSection.classList.remove('hidden'); adminOrdersSection.classList.add('hidden');
     viewSettings.classList.add('hidden'); viewUsers.classList.add('hidden');
@@ -1477,6 +1524,7 @@ function enterApp(login) {
   }
   fillProducts(); updateProductThumb(); updateKgLabel(); renderDeadline(); renderOrders(); renderHistory();
   if (user.role !== 'admin') updateOrderFormVisibility();
+  updateUsersBadge();
   return true;
 }
 
@@ -1914,6 +1962,7 @@ setInterval(() => {
   renderDeadline();
   maybeArchiveOnDeadline();
   updateOrderFormVisibility();
+  updateUsersBadge();
   const open = isOrderingOpen(), ed = isEditable();
   if (wasEditable !== ed || wasOpen !== open) { renderOrders(); wasEditable = ed; wasOpen = open; }
 }, 1000);
