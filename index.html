@@ -118,6 +118,27 @@ th, td {
   text-align: left; overflow-wrap: anywhere; word-break: break-word;
   white-space: normal; vertical-align: top;
 }
+.resp-table th, .resp-table td { white-space: nowrap; }
+.resp-table th { min-width: 90px; }
+.resp-table td { min-width: 70px; }
+#matrix-table th:first-child,
+#matrix-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+#matrix-table thead th:first-child {
+  background: var(--th-bg);
+  z-index: 3;
+}
+#matrix-table tfoot td:first-child {
+  background: var(--tfoot-bg);
+  z-index: 3;
+}
+#matrix-table tr:nth-child(even) td:first-child {
+  background: var(--even-row);
+}
 th { background: var(--th-bg); color: var(--text); }
 tr:nth-child(even) { background: var(--even-row); }
 td.num, th.num { text-align: right; }
@@ -204,6 +225,12 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
 
   .resp-table { min-width: 0; }
   .resp-table thead { display: none; }
+  .resp-table th, .resp-table td { white-space: normal; min-width: 0; }
+  #matrix-table th:first-child,
+  #matrix-table td:first-child {
+    position: static;
+    z-index: auto;
+  }
   .resp-table, .resp-table tbody, .resp-table tfoot,
   .resp-table tr, .resp-table td { display: block; width: 100%; box-sizing: border-box; }
   .resp-table tr {
@@ -328,6 +355,7 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
       <span id="sync-status" class="sync-info"></span>
       <button id="sync-btn" class="small-btn" type="button" title="Обновить">🔄</button>
       <span id="current-user"></span>
+      <button id="change-login-btn" class="small-btn" type="button" title="Изменить логин">Изменение логина</button>
       <button id="change-pass-btn" class="small-btn" type="button" title="Изменить пароль">Изменение пароля</button>
       <button id="logout-btn" class="small-btn" type="button">Выйти</button>
       <button class="theme-btn" id="theme-toggle-app" type="button">🌙</button>
@@ -484,6 +512,21 @@ tfoot td { background: var(--tfoot-bg); color: var(--tfoot-text); font-weight: 7
   </div>
 </div>
 
+<div id="login-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <h3>Изменение логина</h3>
+    <div class="login-form">
+      <label>Новый логин:<input type="text" id="login-new" autocomplete="username" /></label>
+      <p id="login-modal-error" class="error"></p>
+      <div class="form-buttons">
+        <button type="button" id="login-save">Сохранить</button>
+        <button type="button" id="login-cancel" class="small-btn">Отмена</button>
+      </div>
+      <p class="note">После смены логина потребуется войти заново.</p>
+    </div>
+  </div>
+</div>
+
 <script>
 window.onerror = function (msg, src, line) {
   var el = document.getElementById('js-error');
@@ -551,9 +594,11 @@ const syncStatusEl = $('sync-status'), syncBtn = $('sync-btn');
 const usersBody = $('users-body'), addUserBtn = $('add-user'), saveUsersBtn = $('save-users');
 const requestsBody = $('requests-body'), requestsEmpty = $('requests-empty');
 const historyBody = $('history-body'), historyEmpty = $('history-empty'), historyThUser = $('history-th-user');
-const changePassBtn = $('change-pass-btn');
+const changePassBtn = $('change-pass-btn'), changeLoginBtn = $('change-login-btn');
 const passModal = $('pass-modal'), passNew = $('pass-new'), passConfirm = $('pass-confirm');
 const passError = $('pass-error'), passSaveBtn = $('pass-save'), passCancelBtn = $('pass-cancel');
+const loginModal = $('login-modal'), loginNew = $('login-new');
+const loginModalError = $('login-modal-error'), loginSaveBtn = $('login-save'), loginCancelBtn = $('login-cancel');
 
 let currentUser = null, editingIndex = -1, lastSync = null, isUpdating = false;
 let orders = {}, deadline = null, startTime = null, wasEditable = true, wasOpen = true;
@@ -1405,8 +1450,10 @@ function enterApp(login) {
   saveSession();
   loginError.textContent = '';
   loginScreen.classList.add('hidden'); appScreen.classList.remove('hidden');
-  currentUserEl.textContent = '👤 ' + (user.name || currentUser.name) + ' (' + (user.role === 'admin' ? 'админ' : 'пользователь') + ')';
+  currentUserEl.textContent = '👤 ' + (user.name || currentUser.name);
   if (user.role === 'admin') {
+    changeLoginBtn.classList.add('hidden');
+    changePassBtn.classList.add('hidden');
     navOrdersBtn.textContent = 'Заказы';
     navTabs.classList.remove('hidden');
     navSettingsBtn.classList.remove('hidden');
@@ -1417,6 +1464,8 @@ function enterApp(login) {
     if (startTime) startInput.value = toLocalInputValue(startTime);
     renderPricesTable(); renderUsersTable(); renderRequestsTable(); switchView('orders');
   } else {
+    changeLoginBtn.classList.remove('hidden');
+    changePassBtn.classList.remove('hidden');
     navOrdersBtn.textContent = 'Заказ';
     navTabs.classList.remove('hidden');
     navSettingsBtn.classList.add('hidden');
@@ -1667,6 +1716,63 @@ passSaveBtn.addEventListener('click', async () => {
     passError.textContent = 'Не удалось сохранить: ' + e.message;
   } finally {
     passSaveBtn.disabled = false; passSaveBtn.textContent = oldT;
+  }
+});
+
+function openLoginModal() {
+  if (!currentUser) return;
+  if (currentUser.role === 'admin') {
+    alert('Логин администратора изменить нельзя.');
+    return;
+  }
+  loginNew.value = currentUser.name;
+  loginModalError.textContent = '';
+  loginModal.classList.remove('hidden');
+  loginNew.focus();
+  loginNew.select();
+}
+function closeLoginModal() { loginModal.classList.add('hidden'); }
+changeLoginBtn.addEventListener('click', openLoginModal);
+loginCancelBtn.addEventListener('click', closeLoginModal);
+loginModal.addEventListener('click', (e) => { if (e.target === loginModal) closeLoginModal(); });
+
+loginSaveBtn.addEventListener('click', async () => {
+  if (!currentUser) return;
+  if (currentUser.role === 'admin') { loginModalError.textContent = 'Логин администратора изменить нельзя.'; return; }
+  const newLogin = loginNew.value.trim();
+  loginModalError.textContent = '';
+  if (!newLogin) { loginModalError.textContent = 'Укажите новый логин.'; return; }
+  if (newLogin === currentUser.name) { loginModalError.textContent = 'Это ваш текущий логин.'; return; }
+  if (newLogin === BUILTIN_ADMIN_KEY) { loginModalError.textContent = 'Этот логин занят встроенным администратором.'; return; }
+  if (USERS[newLogin]) { loginModalError.textContent = 'Такой логин уже существует.'; return; }
+  const oldLogin = currentUser.name;
+  loginSaveBtn.disabled = true; const oldT = loginSaveBtn.textContent; loginSaveBtn.textContent = 'Сохранение...';
+  try {
+    await updateCloudData(data => {
+      if (!data.users) data.users = {};
+      const oldUser = data.users[oldLogin];
+      if (!oldUser) return;
+      data.users[newLogin] = {
+        name: oldUser.name || oldLogin,
+        password: oldUser.password,
+        role: oldUser.role
+      };
+      delete data.users[oldLogin];
+      if (data.orders && data.orders[oldLogin]) {
+        data.orders[newLogin] = data.orders[oldLogin];
+        data.orders[newLogin].user = newLogin;
+        delete data.orders[oldLogin];
+      }
+    });
+    closeLoginModal();
+    alert('Логин изменён. Войдите заново.');
+    currentUser = null; clearSession(); resetForm();
+    appScreen.classList.add('hidden'); loginScreen.classList.remove('hidden');
+    loginError.textContent = '';
+  } catch (e) {
+    loginModalError.textContent = 'Не удалось сохранить: ' + e.message;
+  } finally {
+    loginSaveBtn.disabled = false; loginSaveBtn.textContent = oldT;
   }
 });
 
